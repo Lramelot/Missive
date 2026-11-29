@@ -7,6 +7,8 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-29
+
 ### Fixed
 
 - Message text can be selected with the mouse and copied with Ctrl+C (Cmd+C on macOS), also in
@@ -125,7 +127,8 @@ First public release.
   scrolls.
 - Opening the detached window no longer crashes the app.
 
-[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Lramelot/Missive/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Lramelot/Missive/compare/v0.2.0...v0.3.0

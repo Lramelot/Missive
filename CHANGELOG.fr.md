@@ -8,6 +8,8 @@ Les changements notables de Missive sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+## [0.3.3] - 2026-11-29
+
 ### Corrigé
 
 - Le texte des messages se sélectionne à la souris et se copie avec Ctrl+C (Cmd+C sur macOS), aussi
@@ -136,7 +138,8 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.2...HEAD
+[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Lramelot/Missive/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Lramelot/Missive/compare/v0.2.0...v0.3.0
