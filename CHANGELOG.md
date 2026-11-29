@@ -7,6 +7,12 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+### Fixed
+
+- Message text can be selected with the mouse and copied with Ctrl+C (Cmd+C on macOS), also in
+  conversations opened in their own window. A copied link keeps its full address, even when it is
+  shown shortened.
+
 ## [0.3.2] - 2026-11-20
 
 ### Added
