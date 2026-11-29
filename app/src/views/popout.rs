@@ -189,6 +189,12 @@ impl Render for Popout {
             .font_family(crate::style::FONT_FAMILY)
             .text_color(p.text)
             .text_size(px(14.))
+            .capture_key_down(|event: &KeyDownEvent, window, cx| {
+                if super::selectable::copy_selection(event, window, cx) {
+                    cx.stop_propagation();
+                }
+            })
+            .child(gpui_kit::base::TextSelectionLayer)
             .child(
                 TitleBar::new().bg(p.canvas).border_color(p.canvas).child(
                     h_flex()

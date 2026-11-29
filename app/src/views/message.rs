@@ -3,6 +3,7 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 use super::conversation::{COLUMN_GUTTER, COLUMN_WIDTH};
+use super::selectable::{Link, SelectableBody};
 use super::widgets::{avatar, find_urls, format_duration, format_separator};
 use crate::{
     app::{GifFrames, Media, MissiveApp, Outgoing, describe_attachments},
@@ -321,7 +322,6 @@ fn centered_row(content: Div) -> Div {
 }
 
 struct RowContext {
-    index: usize,
     outgoing: bool,
     first_in_run: bool,
     out_bg: Hsla,
@@ -382,7 +382,6 @@ impl MissiveApp {
             },
         });
         let row = RowContext {
-            index,
             outgoing: message.is_outgoing,
             first_in_run,
             out_bg,
@@ -852,12 +851,13 @@ impl MissiveApp {
                 let mentions_me = self.mentions_me(message);
                 let text = div()
                     .child(linkified(
-                        ("text", row.index),
+                        SharedString::from(format!("text-{}", message.id)),
                         &message.text,
                         link,
                         &message.mentions,
                         mention,
                         row.find.as_ref(),
+                        with_alpha(fg, 0.28),
                     ))
                     .when(message.edited, |el| {
                         el.child(
@@ -1894,14 +1894,10 @@ fn linkified(
     mentions: &[Mention],
     mention_color: Hsla,
     find: Option<&FindHighlight>,
+    selection_color: Hsla,
 ) -> AnyElement {
     let urls_found = find_urls(text);
     let mention_ranges = valid_mentions(text, mentions);
-    if urls_found.is_empty() && mention_ranges.is_empty() {
-        return div()
-            .child(highlighted(text.to_string(), find))
-            .into_any_element();
-    }
     let mut spans: Vec<(std::ops::Range<usize>, bool)> = urls_found
         .iter()
         .filter(|url| {
@@ -1964,17 +1960,12 @@ fn linkified(
     } else {
         combine_highlights(highlights, found).collect()
     };
-    let styled = StyledText::new(SharedString::from(display)).with_highlights(highlights);
-    if link_ranges.is_empty() {
-        return styled.into_any_element();
-    }
-    InteractiveText::new(id, styled)
-        .on_click(link_ranges, move |index, _, cx| {
-            if let Some(url) = urls.get(index) {
-                crate::desktop::open_web(url, cx);
-            }
-        })
-        .into_any_element()
+    let links = link_ranges
+        .into_iter()
+        .zip(urls)
+        .map(|(range, url)| Link { range, url })
+        .collect();
+    SelectableBody::new(id, display, highlights, links, selection_color).into_any_element()
 }
 
 fn bubble(row: &RowContext) -> Div {

@@ -8,6 +8,12 @@ Les changements notables de Missive sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+### Corrigé
+
+- Le texte des messages se sélectionne à la souris et se copie avec Ctrl+C (Cmd+C sur macOS), aussi
+  dans les conversations ouvertes dans une fenêtre à part. Un lien copié garde son adresse complète,
+  même s'il est affiché raccourci.
+
 ## [0.3.2] - 2026-11-20
 
 ### Ajouté

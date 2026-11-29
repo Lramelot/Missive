@@ -6,6 +6,7 @@ mod message_dialogs;
 mod planner;
 mod overlays;
 mod popout;
+mod selectable;
 mod settings;
 mod sidebar;
 mod thread_dialogs;
@@ -161,10 +162,13 @@ impl Render for MissiveApp {
             .text_color(p.text)
             .text_size(px(14.))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.handle_shortcut(event, window, cx) {
+                if selectable::copy_selection(event, window, cx)
+                    || this.handle_shortcut(event, window, cx)
+                {
                     cx.stop_propagation();
                 }
             }))
+            .child(gpui_kit::base::TextSelectionLayer)
             .child(self.render_title_bar(&p, cx))
             .child(content)
             .when(main && self.gallery.is_some(), |el| {
