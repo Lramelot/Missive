@@ -393,16 +393,20 @@ func (b *MetaBackend) applyHistory(ctx context.Context, svc historyService, thre
 	var mu sync.Mutex
 	changed := make([]string, 0, len(threads))
 	var failed, applied int
+	var firstErr error
 	beforeMS := time.Now().Add(historyFutureSlack).UnixMilli()
 	for w := 0; w < historyWorkers; w++ {
 		wg.Add(1)
 		goSafe(b.log, "history_worker", func() {
 			defer wg.Done()
 			for rec := range jobs {
-				n, err := b.fetchHistoryPage(ctx, svc, rec, beforeMS, historyPageSize)
+				n, err := b.applyHistoryThread(ctx, svc, rec, beforeMS)
 				mu.Lock()
 				if err != nil {
 					failed++
+					if firstErr == nil {
+						firstErr = err
+					}
 				} else {
 					applied += n
 					changed = append(changed, rec.ID)
@@ -425,11 +429,31 @@ func (b *MetaBackend) applyHistory(ctx context.Context, svc historyService, thre
 	if views := b.store.ThreadViews(changed); len(views) > 0 {
 		b.out.Emit(EventThreads, ThreadsEvent{Threads: views})
 	}
-	b.log.Info().
+	evt := b.log.Info()
+	if failed > 0 {
+		evt = b.log.Warn().Err(firstErr)
+	}
+	evt.
 		Int("threads", len(threads)).
 		Int("threads_failed", failed).
 		Int("messages_applied", applied).
 		Msg("Applied encrypted history")
+}
+
+func (b *MetaBackend) applyHistoryThread(ctx context.Context, svc historyService, rec threadRec, beforeMS int64) (int, error) {
+	known := b.store.MessageIDs(rec.ID)
+	latestKnown := b.store.LatestTimestamp(rec.ID)
+	if _, err := b.fetchHistoryPage(ctx, svc, rec, beforeMS, historyPageSize); err != nil {
+		return 0, err
+	}
+	fresh := b.fillCatchUpGap(ctx, rec, known, latestKnown, func(ctx context.Context, rec threadRec, ref Message) bool {
+		_, err := b.fetchHistoryPage(ctx, svc, rec, ref.TimestampMS, historyPageSize)
+		return err == nil
+	})
+	if len(fresh) > 0 && latestKnown > 0 {
+		b.out.Emit(EventBackfilled, MessagesBackfilledEvent{ThreadID: rec.ID, Messages: fresh})
+	}
+	return len(fresh), nil
 }
 
 func (b *MetaBackend) fetchHistoryPage(ctx context.Context, svc historyService, rec threadRec, beforeMS int64, count int) (int, error) {

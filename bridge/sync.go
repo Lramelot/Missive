@@ -11,6 +11,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/graphql"
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
 const (
@@ -37,9 +38,15 @@ func (b *MetaBackend) syncThreads(ctx context.Context, client *messagix.Client, 
 		}
 		return
 	}
+	reload := false
+	defer func() {
+		if reload {
+			goSafe(b.log, "full_reconnect", func() { b.fullReconnect("cached page tokens expired") })
+		}
+	}()
 	defer b.syncing.Store(false)
 	refreshCtx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
-	b.refreshThreads(refreshCtx, client)
+	expired := b.refreshThreads(refreshCtx, client)
 	cancel()
 	if ctx.Err() != nil || !b.isCurrent(client) {
 		return
@@ -47,6 +54,12 @@ func (b *MetaBackend) syncThreads(ctx context.Context, client *messagix.Client, 
 	if first {
 		b.out.Emit(EventThreads, ThreadsEvent{Threads: b.store.ListThreads(0)})
 		b.out.Emit(EventReady, ReadyEvent{User: b.currentUser()})
+	}
+	if expired && b.cachedState.Load() {
+		reload = true
+		return
+	}
+	if first {
 		b.paginateThreads(ctx, client, syncGroupInbox, maxInboxThreadPages, func() bool {
 			return b.store.ThreadCount() < targetInboxThreadSize
 		})
@@ -165,9 +178,10 @@ func (b *MetaBackend) shouldRunHeavySync(first bool) bool {
 	return b.lastHeavySync.CompareAndSwap(last, now)
 }
 
-func (b *MetaBackend) refreshThreads(ctx context.Context, client *messagix.Client) {
+func (b *MetaBackend) refreshThreads(ctx context.Context, client *messagix.Client) (tokensExpired bool) {
 	if err := b.syncE2EEThreadList(ctx, client); err != nil {
 		b.log.Warn().Err(err).Msg("Failed to sync encrypted thread list")
+		tokensExpired = errors.Is(err, types.ErrPleaseReloadPage)
 	}
 	for _, syncGroup := range []int{syncGroupInbox} {
 		task := &socket.FetchThreadsTask{
@@ -195,6 +209,7 @@ func (b *MetaBackend) refreshThreads(ctx context.Context, client *messagix.Clien
 		b.handleTable(tbl, modeHistory)
 		client.PostHandlePublishResponse(tbl)
 	}
+	return tokensExpired
 }
 
 func (b *MetaBackend) paginateThreads(ctx context.Context, client *messagix.Client, syncGroup int64, maxPages int, wantMore func() bool) {

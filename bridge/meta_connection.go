@@ -161,10 +161,12 @@ func (b *MetaBackend) connectOnce(ctx context.Context) error {
 	b.mu.Unlock()
 
 	var initial *table.LSTable
+	b.cachedState.Store(false)
 	switch {
 	case pendingFresh:
 		initial = pending
 	case b.loadCachedState(client):
+		b.cachedState.Store(true)
 		b.log.Info().Msg("Reconnecting with cached state")
 	default:
 		info, tbl, err := client.LoadMessagesPage(ctx)

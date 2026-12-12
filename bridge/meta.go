@@ -102,6 +102,7 @@ type MetaBackend struct {
 	backfillSem       chan struct{}
 	olderPageFn       func(ctx context.Context, rec threadRec, beforeMS int64, count int) bool
 	latestPageFn      func(ctx context.Context, rec threadRec) bool
+	pageBeforeFn      func(ctx context.Context, rec threadRec, ref Message) bool
 	catchUps          sync.Map
 	waThumbFn         func(ctx context.Context, ref waThumbRef) ([]byte, error)
 	appStateFn        func(task *socket.ReportAppStateTask)
@@ -127,6 +128,7 @@ type MetaBackend struct {
 	closed        atomic.Bool
 	sessionMu     sync.RWMutex
 	syncing       atomic.Bool
+	cachedState   atomic.Bool
 	lsCatchingUp  atomic.Bool
 	lastHeavySync atomic.Int64
 	presenceLS    atomic.Int64

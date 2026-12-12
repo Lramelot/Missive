@@ -161,18 +161,48 @@ func (b *MetaBackend) notifyFetchWaiters(threadID string) {
 func (b *MetaBackend) fetchHistory(ctx context.Context, client *messagix.Client, threadID string, key int64) bool {
 	var task socket.Task
 	if oldest, ok := b.store.OldestMessage(threadID); ok {
-		task = &socket.FetchMessagesTask{
-			ThreadKey:            key,
-			Direction:            0,
-			ReferenceTimestampMs: oldest.TimestampMS,
-			ReferenceMessageId:   oldest.ID,
-			SyncGroup:            1,
-			Cursor:               client.GetCursor(1),
-		}
+		task = messagesBeforeTask(client, key, oldest)
 	} else {
 		task = &socket.CreateThreadTask{ThreadFBID: key, SyncGroup: 1}
 	}
 	return b.requestHistory(ctx, client, threadID, task)
+}
+
+func messagesBeforeTask(client *messagix.Client, key int64, ref Message) *socket.FetchMessagesTask {
+	return &socket.FetchMessagesTask{
+		ThreadKey:            key,
+		Direction:            0,
+		ReferenceTimestampMs: ref.TimestampMS,
+		ReferenceMessageId:   ref.ID,
+		SyncGroup:            1,
+		Cursor:               client.GetCursor(1),
+	}
+}
+
+func (b *MetaBackend) fetchPageBefore(ctx context.Context, rec threadRec, ref Message) bool {
+	if rec.E2EE {
+		if !b.historyEnrolled() {
+			return false
+		}
+		_, svc, err := b.historyClient()
+		if err != nil {
+			return false
+		}
+		_, err = b.fetchHistoryPage(ctx, svc, rec, ref.TimestampMS, historyPageSize)
+		return err == nil
+	}
+	key, err := parseThreadKey(rec.ID)
+	if err != nil {
+		return false
+	}
+	b.mu.Lock()
+	client := b.client
+	connected := b.connState == StateConnected
+	b.mu.Unlock()
+	if client == nil || !connected {
+		return false
+	}
+	return b.requestHistory(ctx, client, rec.ID, messagesBeforeTask(client, key, ref))
 }
 
 func (b *MetaBackend) requestHistory(ctx context.Context, client *messagix.Client, threadID string, task socket.Task) bool {

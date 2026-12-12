@@ -44,6 +44,8 @@ const (
 	catchUpSlackMS      = 2000
 	staleCatchUpDelay   = 8 * time.Second
 	staleCatchUpThreads = 10
+	catchUpGapPages     = 10
+	catchUpGapMinFresh  = 10
 )
 
 func (b *MetaBackend) catchUpStaleThreads() {
@@ -78,6 +80,7 @@ func (b *MetaBackend) startCatchUp(rec threadRec) {
 
 func (b *MetaBackend) runCatchUp(ctx context.Context, rec threadRec, gen uint64) {
 	known := b.store.MessageIDs(rec.ID)
+	latestKnown := b.store.LatestTimestamp(rec.ID)
 	fetch := b.latestPageFn
 	if fetch == nil {
 		fetch = b.fetchLatestPage
@@ -86,14 +89,42 @@ func (b *MetaBackend) runCatchUp(ctx context.Context, rec threadRec, gen uint64)
 		return
 	}
 	b.catchUps.Store(rec.ID, rec.LastActivityMS)
-	fresh := b.store.MessagesNotIn(rec.ID, math.MaxInt64, known)
-	if len(fresh) == 0 {
+	fresh := b.fillCatchUpGap(ctx, rec, known, latestKnown, b.pageBefore())
+	if len(fresh) == 0 || b.generation() != gen {
 		return
 	}
 	b.out.Emit(EventBackfilled, MessagesBackfilledEvent{ThreadID: rec.ID, Messages: fresh})
 	if view, ok := b.store.ThreadView(rec.ID); ok {
 		b.out.Emit(EventThreads, ThreadsEvent{Threads: []Thread{view}})
 	}
+}
+
+func (b *MetaBackend) pageBefore() func(ctx context.Context, rec threadRec, ref Message) bool {
+	if b.pageBeforeFn != nil {
+		return b.pageBeforeFn
+	}
+	return b.fetchPageBefore
+}
+
+func (b *MetaBackend) fillCatchUpGap(ctx context.Context, rec threadRec, known map[string]bool, latestKnown int64, fetch func(ctx context.Context, rec threadRec, ref Message) bool) []Message {
+	fresh := b.store.MessagesNotIn(rec.ID, math.MaxInt64, known)
+	if latestKnown == 0 {
+		return fresh
+	}
+	added := len(fresh)
+	for page := 0; page < catchUpGapPages && added >= catchUpGapMinFresh; page++ {
+		oldest := fresh[0]
+		if oldest.TimestampMS <= latestKnown || !sleepCtx(ctx, backfillDelay) {
+			break
+		}
+		if !fetch(ctx, rec, oldest) {
+			break
+		}
+		next := b.store.MessagesNotIn(rec.ID, math.MaxInt64, known)
+		added = len(next) - len(fresh)
+		fresh = next
+	}
+	return fresh
 }
 
 func (b *MetaBackend) runBackfill(ctx context.Context, rec threadRec, beforeMS int64, want int, gen uint64) {

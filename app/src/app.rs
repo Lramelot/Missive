@@ -1341,6 +1341,8 @@ impl MissiveApp {
             .update(cx, |scroller, cx| scroller.reset(cached.unwrap_or(0), cx));
         if cached.is_none() {
             self.load_messages(thread_id, cx);
+        } else {
+            self.refresh_messages(thread_id, cx);
         }
         self.mark_read(cx);
         self.composer
@@ -1395,6 +1397,7 @@ impl MissiveApp {
                 if this.generation(&thread_id) != generation {
                     return;
                 }
+                let catch_up = !fetch_missing && result.is_ok();
                 match result {
                     Ok(mut messages) => {
                         for live in buffered {
@@ -1424,11 +1427,40 @@ impl MissiveApp {
                             });
                             this.pending_scroll = None;
                             this.auto_mark_read(&thread_id, cx);
+                            if catch_up {
+                                this.refresh_messages(thread_id.clone(), cx);
+                            }
                         }
                     }
                     Err(err) => this.set_error(err),
                 }
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn refresh_messages(&mut self, thread_id: String, cx: &mut Context<Self>) {
+        let Some(bridge) = self.bridge() else { return };
+        let limit = self
+            .messages
+            .get(&thread_id)
+            .map_or(1, Vec::len)
+            .clamp(1, 80);
+        cx.spawn(async move |this, cx| {
+            let result = bridge
+                .call::<Vec<Message>>(
+                    "messages",
+                    json!({ "thread_id": thread_id, "limit": limit, "fetch_missing": true }),
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(messages) if !messages.is_empty() => {
+                    this.on_backfill(BackfillEvent { thread_id, messages }, cx);
+                    cx.notify();
+                }
+                Ok(_) => {}
+                Err(err) => eprintln!("[app] refresh of thread messages failed: {err}"),
             });
         })
         .detach();
