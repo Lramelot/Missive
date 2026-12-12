@@ -7,6 +7,18 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-12
+
+### Fixed
+
+- Messages received while Missive was closed or offline no longer go missing:
+  - opening a conversation now fetches its missing messages, even when it was already loaded by
+    hovering it in the list;
+  - when more than one page of messages was missed, Missive keeps fetching back until it reaches the
+    messages it already had, instead of leaving a hole in the conversation;
+  - when the saved session has expired, Missive reconnects with a fresh one instead of silently
+    failing to load the history of encrypted chats.
+
 ## [0.3.3] - 2026-11-29
 
 ### Fixed
@@ -127,7 +139,8 @@ First public release.
   scrolls.
 - Opening the detached window no longer crashes the app.
 
-[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Lramelot/Missive/compare/v0.3.0...v0.3.1

@@ -8,6 +8,18 @@ Les changements notables de Missive sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+## [0.3.4] - 2026-12-12
+
+### Corrigé
+
+- Les messages reçus pendant que Missive était fermé ou hors connexion ne manquent plus :
+  - ouvrir une conversation récupère ses messages manquants, même quand elle avait déjà été chargée
+    en la survolant dans la liste ;
+  - quand plus d'une page de messages a été manquée, Missive remonte jusqu'aux messages qu'il
+    connaissait déjà au lieu de laisser un trou dans la conversation ;
+  - quand la session enregistrée a expiré, Missive se reconnecte avec une session neuve au lieu
+    d'échouer en silence à charger l'historique des discussions chiffrées.
+
 ## [0.3.3] - 2026-11-29
 
 ### Corrigé
@@ -138,7 +150,8 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.3...HEAD
+[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Lramelot/Missive/compare/v0.3.0...v0.3.1
