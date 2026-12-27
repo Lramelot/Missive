@@ -139,6 +139,14 @@ impl MissiveApp {
             }
         }));
 
+        if self.settings.launch_at_login
+            && updates::is_managed()
+            && !crate::bridge::demo_requested()
+            && let Err(err) = desktop::set_launch_at_login(true)
+        {
+            eprintln!("[app] launch at login could not be refreshed: {err:#}");
+        }
+
         if self.settings.check_updates {
             self.check_for_update(cx);
         }

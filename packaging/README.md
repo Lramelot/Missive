@@ -10,6 +10,11 @@ L'appli s'appelle Pinson depuis la version 0.4.0 : nom visible, identifiant de p
 dossier d'installation. Exécutables, dossiers de données, AppUserModelID, démarrage automatique et clés
 de chiffrement gardent « Missive » : les renommer ferait perdre la session.
 
+Une installation de Missive mise à jour vers Pinson reste dans `%LOCALAPPDATA%\Missive` (sur macOS :
+`/Applications/Missive.app`), avec le cache et les journaux. Lancer le nouvel installeur par-dessus crée
+une seconde copie dans `%LOCALAPPDATA%\Pinson` : désinstaller Missive avant, ce qui efface le cache des
+médias mais ni la session ni les messages.
+
 Tout est généré dans `target/packaging/` (ignoré par Git).
 
 ## Prérequis
@@ -83,7 +88,7 @@ Une version installée ne recrée donc pas non plus un raccourci supprimé.
 Les notifications proposent « Répondre… », « Envoyer » et « Marquer comme lu ». Limite connue :
 l'appli n'enregistre pas d'activateur COM, les actions passent par l'événement `Activated` du
 processus en cours. Une réponse tapée depuis le Centre de notifications après la disparition de la
-bannière, ou après un redémarrage de Missive, peut ne pas parvenir à l'appli.
+bannière, ou après un redémarrage de Pinson, peut ne pas parvenir à l'appli.
 
 ## Journaux
 

@@ -297,6 +297,24 @@ pub fn set_launch_at_login(enabled: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub fn remove_local_files() {
+    if let Some(dir) = dirs::cache_dir() {
+        remove_local_files_in(&dir.join("Missive"));
+    }
+}
+
+#[cfg(windows)]
+fn remove_local_files_in(dir: &std::path::Path) {
+    if dir.join("Update.exe").exists() {
+        return;
+    }
+    for name in ["cache", "cache-demo", "logs"] {
+        let _ = std::fs::remove_dir_all(dir.join(name));
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
 #[cfg(target_os = "macos")]
 pub fn set_launch_at_login(enabled: bool) -> anyhow::Result<()> {
     let dir = dirs::home_dir()
@@ -408,4 +426,30 @@ pub fn open_web(url: &str, cx: &mut gpui_kit::App) {
 
 pub fn started_in_background() -> bool {
     std::env::args().any(|arg| arg == "--background")
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::remove_local_files_in;
+
+    #[::core::prelude::v1::test]
+    fn uninstall_clears_cache_and_logs_but_never_another_install() {
+        let dir = std::env::temp_dir().join(format!("missive-uninstall-test-{}", std::process::id()));
+        for name in ["cache", "cache-demo", "logs", "current"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name).join("file"), "x").unwrap();
+        }
+        std::fs::write(dir.join("Update.exe"), "x").unwrap();
+        remove_local_files_in(&dir);
+        assert!(["cache", "cache-demo", "logs", "current"].iter().all(|name| dir.join(name).join("file").exists()));
+
+        std::fs::remove_file(dir.join("Update.exe")).unwrap();
+        remove_local_files_in(&dir);
+        assert!(["cache", "cache-demo", "logs"].iter().all(|name| !dir.join(name).exists()));
+        assert!(dir.join("current").join("file").exists());
+
+        std::fs::remove_dir_all(dir.join("current")).unwrap();
+        remove_local_files_in(&dir);
+        assert!(!dir.exists());
+    }
 }

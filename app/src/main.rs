@@ -39,6 +39,7 @@ fn main() {
             .on_before_uninstall_fast_callback(|_| {
                 let _ = desktop::set_launch_at_login(false);
                 notifications::unregister();
+                desktop::remove_local_files();
             });
     }
     velopack.run();

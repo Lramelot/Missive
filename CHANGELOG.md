@@ -13,6 +13,8 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 - Missive is now called Pinson, with a new logo. Your session, settings and messages are kept. An icon
   pinned to the taskbar keeps the old name until you pin it again.
+- The installer is now called `Pinson-win-Setup.exe`. If you already have Missive, don't run it: the
+  automatic update is enough.
 
 ### Added
 

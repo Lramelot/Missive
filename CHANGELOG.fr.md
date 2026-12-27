@@ -15,6 +15,8 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 - Missive s'appelle maintenant Pinson, avec un nouveau logo. Votre session, vos réglages et vos
   messages sont conservés. L'icône épinglée à la barre des tâches garde l'ancien nom tant que vous ne
   l'épinglez pas à nouveau.
+- L'installeur s'appelle maintenant `Pinson-win-Setup.exe`. Si vous avez déjà Missive, ne le lancez pas :
+  la mise à jour automatique suffit.
 
 ### Ajouté
 
