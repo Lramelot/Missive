@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pinson, une app de bureau pour Messenger</title>
+<meta name="description" content="Client libre et non officiel pour discuter sur Messenger depuis Windows. Discussions chiffrées, envoi programmé, recherche avancée, aucune télémétrie.">
+<meta property="og:title" content="Pinson, une app de bureau pour Messenger">
+<meta property="og:description" content="Client libre et non officiel pour discuter sur Messenger depuis Windows. Discussions chiffrées, envoi programmé, recherche avancée, aucune télémétrie.">
+<meta property="og:type" content="website">
+<link rel="alternate" hreflang="en" href="en/">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preload" href="figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="logo.svg" alt="" width="32" height="32">Pinson
+  <nav><a class="src" href="https://github.com/Lramelot/Pinson">Code source</a><a href="en/" lang="en">English</a></nav>
+</header>
+<section class="intro">
+  <h1>Messenger, dans une vraie app de bureau</h1>
+  <div>
+    <p>Pinson est un client libre et non officiel pour Windows. Vos conversations, chiffrées comprises, sans fil d'actualité ni publicité.</p>
+    <a class="get" href="https://github.com/Lramelot/Pinson/releases/latest/download/Missive-win-Setup.exe">Télécharger pour Windows</a>
+    <span class="small">Gratuit. Lisez d'abord <a href="#risque">le risque pour votre compte</a>.</span>
+  </div>
+</section>
+<figure class="shot">
+  <picture>
+    <source srcset="fr-dark.webp" media="(prefers-color-scheme:dark)">
+    <img src="fr-light.webp" width="1920" height="1230" alt="La fenêtre de Pinson : la liste des discussions à gauche, une conversation de groupe à droite">
+  </picture>
+  <figcaption>Mode démo : les personnes et les messages sont fictifs.</figcaption>
+</figure>
+<main>
+    <h2><span id="risque">Mon compte risque quelque chose ?</span></h2>
+    <div class="reply warn">
+      <p>Oui. Utiliser un client non officiel est contraire aux conditions d'utilisation de Meta, qui peut demander une vérification ou suspendre votre compte.</p>
+      <p>Si perdre ce compte serait grave pour vous, n'installez pas Pinson.</p>
+    </div>
+    <h2>Mes messages passent par vos serveurs ?</h2>
+    <div class="reply">
+      <p>Non, il n'y en a pas. Pinson parle directement à ceux de Meta, et interroge GitHub pour ses mises à jour. Pas de télémétrie.</p>
+      <p>Vous vous connectez sur la page de Messenger, dans une fenêtre intégrée : Pinson ne voit jamais votre mot de passe. Il garde les cookies de session, chiffrés sur votre disque par Windows.</p>
+      <p>Les photos et fichiers téléchargés, eux, y sont gardés sans chiffrement, dans votre session Windows.</p>
+    </div>
+    <h2>Qu'est-ce que j'y gagne ?</h2>
+    <div class="reply">
+      <ul>
+      <li>Écrire un message maintenant et le programmer pour demain matin.</li>
+      <li>Retrouver une photo avec <code>de:Hugo</code> <code>a:photo</code> <code>avant:mars 2025</code>.</li>
+      <li>Lire sans envoyer de confirmation de lecture.</li>
+      <li>Couper les notifications la nuit, sauf pour certaines personnes ou certains mots.</li>
+      <li>Exporter une conversation en HTML, Markdown ou JSON, avec ses médias.</li>
+      </ul>
+    </div>
+    <h2>Les discussions chiffrées marchent aussi ?</h2>
+    <div class="reply">
+      <p>Oui, avec leur historique : Pinson restaure la sauvegarde de Messenger avec votre code PIN. Les appels audio et vidéo, eux, ne sont pas pris en charge.</p>
+    </div>
+    <h2>Windows m'affiche un avertissement, c'est normal ?</h2>
+    <div class="reply">
+      <p>C'est possible : l'installeur n'est pas encore signé. Windows affiche alors « Windows a protégé votre ordinateur ». Choisissez « Informations complémentaires », puis « Exécuter quand même ».</p>
+      <p>L'installeur s'appelle encore Missive, l'ancien nom de l'app. Il est compilé publiquement par GitHub à partir du code source.</p>
+    </div>
+    <h2>Et sur Mac ?</h2>
+    <div class="reply">
+      <p>Un paquet expérimental est joint à <a href="https://github.com/Lramelot/Pinson/releases/latest">chaque version</a>. Il n'est pas signé, et macOS le bloque par défaut.</p>
+    </div>
+    <h2>J'ai trouvé un bug, ou j'ai une idée</h2>
+    <div class="reply">
+      <p>Dans l'app : Paramètres, puis « Signaler un problème ». Le diagnostic est copié pour vous, sans le contenu de vos messages.</p>
+      <p>Sans l'app : <a href="https://github.com/Lramelot/Pinson/issues/new/choose">ouvrez un formulaire sur GitHub</a>. Il est public, n'y mettez rien de privé.</p>
+    </div>
+    <h2>Je peux voir le code ?</h2>
+    <div class="reply">
+      <p>Oui, tout est <a href="https://github.com/Lramelot/Pinson">sur GitHub</a>, sous licence AGPL 3.0. Pinson s'appuie sur les bibliothèques libres <a href="https://github.com/mautrix/meta">mautrix-meta</a> et whatsmeow.</p>
+    </div>
+    <div class="bar"><span>Convaincu ?</span><a class="get" href="https://github.com/Lramelot/Pinson/releases/latest/download/Missive-win-Setup.exe">Télécharger pour Windows</a></div>
+</main>
+<footer><p>Pinson n'est ni affilié à Meta ni approuvé par Meta. Messenger et Facebook sont des marques de Meta. Ce site ne contient aucun traceur.</p></footer>
+</body>
+</html>

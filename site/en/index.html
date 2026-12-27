@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pinson, a desktop app for Messenger</title>
+<meta name="description" content="Free, unofficial client to chat on Messenger from Windows. Encrypted chats, scheduled messages, advanced search, no telemetry.">
+<meta property="og:title" content="Pinson, a desktop app for Messenger">
+<meta property="og:description" content="Free, unofficial client to chat on Messenger from Windows. Encrypted chats, scheduled messages, advanced search, no telemetry.">
+<meta property="og:type" content="website">
+<link rel="alternate" hreflang="fr" href="../">
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="preload" href="../figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+  <img src="../logo.svg" alt="" width="32" height="32">Pinson
+  <nav><a class="src" href="https://github.com/Lramelot/Pinson">Source code</a><a href="../" lang="fr">Français</a></nav>
+</header>
+<section class="intro">
+  <h1>Messenger, in a real desktop app</h1>
+  <div>
+    <p>Pinson is a free, unofficial client for Windows. All your chats, encrypted ones included, with no news feed and no ads.</p>
+    <a class="get" href="https://github.com/Lramelot/Pinson/releases/latest/download/Missive-win-Setup.exe">Download for Windows</a>
+    <span class="small">Free of charge. Read about <a href="#risk">the risk to your account</a> first.</span>
+  </div>
+</section>
+<figure class="shot">
+  <picture>
+    <source srcset="../en-dark.webp" media="(prefers-color-scheme:dark)">
+    <img src="../en-light.webp" width="1920" height="1230" alt="The Pinson window: the chat list on the left, a group chat on the right">
+  </picture>
+  <figcaption>Demo mode: the people and messages are made up, and in French.</figcaption>
+</figure>
+<main>
+    <h2><span id="risk">Is my account at risk?</span></h2>
+    <div class="reply warn">
+      <p>Yes. Using an unofficial client goes against Meta's terms of service. Meta may ask you to verify your account, or suspend it.</p>
+      <p>If losing this account would hurt, don't install Pinson.</p>
+    </div>
+    <h2>Do my messages go through your servers?</h2>
+    <div class="reply">
+      <p>No, there are none. Pinson talks straight to Meta's servers, and asks GitHub for its updates. No telemetry.</p>
+      <p>You sign in on Messenger's own page, in a built-in window: Pinson never sees your password. It keeps the session cookies, encrypted on your disk by Windows.</p>
+      <p>Downloaded photos and files are kept there unencrypted, under your Windows account.</p>
+    </div>
+    <h2>What do I get out of it?</h2>
+    <div class="reply">
+      <ul>
+      <li>Write a message now and schedule it for tomorrow morning.</li>
+      <li>Find a photo with <code>from:Hugo</code> <code>has:photo</code> <code>before:march 2025</code>.</li>
+      <li>Read without sending a read receipt.</li>
+      <li>Mute notifications at night, except for certain people or words.</li>
+      <li>Export a chat to HTML, Markdown or JSON, media included.</li>
+      </ul>
+    </div>
+    <h2>Do encrypted chats work too?</h2>
+    <div class="reply">
+      <p>Yes, history included: Pinson restores your Messenger backup with your PIN. Audio and video calls are not supported.</p>
+    </div>
+    <h2>Windows shows me a warning. Is that normal?</h2>
+    <div class="reply">
+      <p>It can happen: the installer is not signed yet. Windows then says “Windows protected your PC”. Choose “More info”, then “Run anyway”.</p>
+      <p>The installer is still called Missive, the app's former name. GitHub builds it in public from the source code.</p>
+    </div>
+    <h2>What about Mac?</h2>
+    <div class="reply">
+      <p>An experimental package comes with <a href="https://github.com/Lramelot/Pinson/releases/latest">each release</a>. It is not signed, and macOS blocks it by default.</p>
+    </div>
+    <h2>I found a bug, or I have an idea</h2>
+    <div class="reply">
+      <p>In the app: Settings, then “Report a problem”. The diagnostics are copied for you, without the content of your messages.</p>
+      <p>Without the app: <a href="https://github.com/Lramelot/Pinson/issues/new/choose">open a form on GitHub</a>. It is public, so leave out anything private.</p>
+    </div>
+    <h2>Can I see the code?</h2>
+    <div class="reply">
+      <p>Yes, all of it is <a href="https://github.com/Lramelot/Pinson">on GitHub</a> under the AGPL 3.0 licence. Pinson builds on the open source libraries <a href="https://github.com/mautrix/meta">mautrix-meta</a> and whatsmeow.</p>
+    </div>
+    <div class="bar"><span>Want to try it?</span><a class="get" href="https://github.com/Lramelot/Pinson/releases/latest/download/Missive-win-Setup.exe">Download for Windows</a></div>
+</main>
+<footer><p>Pinson is neither affiliated with nor endorsed by Meta. Messenger and Facebook are trademarks of Meta. This site has no trackers.</p></footer>
+</body>
+</html>
