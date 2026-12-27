@@ -42,8 +42,8 @@ change it in Settings.
 
 ## Install
 
-Download `Missive-win-Setup.exe` from the [Releases](../../releases) and run it (the app
-was called Missive until version 0.3.5, and its installer and data folders keep that name). Pinson installs
+Download `Pinson-win-Setup.exe` from the [Releases](../../releases) and run it (the app
+was called Missive until version 0.3.5, and its data folders keep that name). Pinson installs
 for your Windows account only (no administrator rights) and updates itself. What changed in each
 version is in the [changelog](CHANGELOG.md).
 

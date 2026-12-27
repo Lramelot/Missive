@@ -58,7 +58,7 @@ if ($repo) {
 
 $packArgs = @(
     'pack',
-    '--packId', 'Missive',
+    '--packId', 'Pinson',
     '--packVersion', $version,
     '--packDir', $pack,
     '--mainExe', 'missive.exe',

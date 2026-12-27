@@ -42,8 +42,8 @@ les Paramètres.
 
 ## Installer
 
-Téléchargez `Missive-win-Setup.exe` dans les [Releases](../../releases) et lancez-le (l'app
-s'appelait Missive jusqu'à la version 0.3.5 ; son installeur et ses dossiers de données gardent ce nom). Pinson
+Téléchargez `Pinson-win-Setup.exe` dans les [Releases](../../releases) et lancez-le (l'app
+s'appelait Missive jusqu'à la version 0.3.5 ; ses dossiers de données gardent ce nom). Pinson
 s'installe pour votre compte Windows uniquement (pas de droits administrateur) et se met à jour tout
 seul. Les nouveautés de chaque version sont dans le [journal des modifications](CHANGELOG.fr.md).
 

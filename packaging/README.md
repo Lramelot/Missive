@@ -1,15 +1,14 @@
 # Packaging (Velopack)
 
 Installation et mises à jour reposent sur [Velopack](https://docs.velopack.io). Le paquet contient
-`missive` et `missive-bridge` (le bridge reste à côté de l'appli). Identifiant de paquet : `Missive`,
+`missive` et `missive-bridge` (le bridge reste à côté de l'appli). Identifiant de paquet : `Pinson`,
 AppUserModelID Windows : `Missive.Desktop` (nécessaire aux notifications). La version vient de
 `[workspace.package]` dans le `Cargo.toml` racine. Les données utilisateur
 (`%APPDATA%\Missive`, `~/Library/Application Support/Missive`) ne sont jamais touchées.
 
-L'appli s'appelle Pinson depuis la version 0.4.0, mais seul le nom visible a changé (`--packTitle`,
-titres, textes). Identifiant de paquet, exécutables, dossiers de données, AppUserModelID, démarrage
-automatique et clés de chiffrement gardent « Missive » : les renommer ferait perdre la session ou les
-mises à jour des installations existantes.
+L'appli s'appelle Pinson depuis la version 0.4.0 : nom visible, identifiant de paquet, installeur et
+dossier d'installation. Exécutables, dossiers de données, AppUserModelID, démarrage automatique et clés
+de chiffrement gardent « Missive » : les renommer ferait perdre la session.
 
 Tout est généré dans `target/packaging/` (ignoré par Git).
 
@@ -37,7 +36,7 @@ macOS :
 ./packaging/build-macos.sh
 ```
 
-Compile les deux architectures, fusionne avec `lipo`, assemble `Missive.app` (identifiant
+Compile les deux architectures, fusionne avec `lipo`, assemble `Pinson.app` (identifiant
 `app.missive.desktop`, bridge dans `Contents/MacOS/`), signe en ad hoc, puis lance `vpk pack` (canal
 `osx`) vers `target/packaging/macos/releases`. Une icône `packaging/missive.icns` ou
 `packaging/missive.ico` est utilisée si elle existe. Le script accepte une étape seule : `arm64` ou
@@ -67,15 +66,15 @@ La première release n'a pas de release précédente : l'échec du téléchargem
 ## Raccourcis
 
 `vpk pack --shortcuts Desktop,StartMenuRoot --aumid Missive.Desktop` : l'installeur crée
-`Bureau\Missive.lnk` et `Menu Démarrer\Programmes\Missive.lnk`, avec l'AppUserModelID
+`Bureau\Pinson.lnk` et `Menu Démarrer\Programmes\Pinson.lnk`, avec l'AppUserModelID
 `Missive.Desktop` posé sur le raccourci (sans lui, Windows n'affiche pas les notifications de
 l'appli).
 
 Velopack ne crée les raccourcis qu'à l'installation. À chaque mise à jour, il recherche les
-raccourcis existants qui pointent dans `%LOCALAPPDATA%\Missive` et les met à jour, mais ne recrée
-jamais un raccourci absent : un raccourci supprimé, quelle qu'en soit la cause, ne revient pas
-(journal : `%LOCALAPPDATA%\velopack\velopack_Missive.log`, lignes `Will update all current
-shortcuts`).
+raccourcis existants qui pointent dans le dossier d'installation (`%LOCALAPPDATA%\Pinson`) et les met
+à jour, mais ne recrée jamais un raccourci absent : un raccourci supprimé, quelle qu'en soit la cause,
+ne revient pas (journal : `%LOCALAPPDATA%\velopack\velopack_Pinson.log`, lignes `Will update all
+current shortcuts`).
 
 Une version installée ne recrée donc pas non plus un raccourci supprimé.
 
@@ -108,4 +107,4 @@ avec rotation à 2 Mo sur 3 fichiers (`missive.1.log`, `missive.2.log`). Paramè
   complémentaires » puis « Exécuter quand même ».
 - macOS (Gatekeeper) : ouvrir l'installeur, puis clic droit sur l'appli, « Ouvrir », et confirmer. Si le
   blocage persiste : Réglages Système, Confidentialité et sécurité, « Ouvrir quand même ». En dernier
-  recours : `xattr -dr com.apple.quarantine /Applications/Missive.app`.
+  recours : `xattr -dr com.apple.quarantine /Applications/Pinson.app`.

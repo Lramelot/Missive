@@ -34,13 +34,13 @@ case "$STEP" in
   *) echo "Étape inconnue : $STEP (arm64, x86_64 ou package)" >&2; exit 1 ;;
 esac
 
-rm -rf "$OUT/universal" "$OUT/Missive.app"
+rm -rf "$OUT/universal" "$OUT/Pinson.app"
 mkdir -p "$OUT/universal" "$RELEASES"
 
 lipo -create -output "$OUT/universal/missive" "$OUT/arm64/missive" "$OUT/x86_64/missive"
 lipo -create -output "$OUT/universal/missive-bridge" "$OUT/arm64/missive-bridge" "$OUT/x86_64/missive-bridge"
 
-APP="$OUT/Missive.app"
+APP="$OUT/Pinson.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$OUT/universal/missive" "$APP/Contents/MacOS/missive"
 cp "$OUT/universal/missive-bridge" "$APP/Contents/MacOS/missive-bridge"
@@ -98,7 +98,7 @@ if [ -n "${MISSIVE_UPDATE_REPO:-}" ]; then
 fi
 
 PACK=(pack
-  --packId Missive
+  --packId Pinson
   --packVersion "$VERSION"
   --packDir "$APP"
   --mainExe missive
