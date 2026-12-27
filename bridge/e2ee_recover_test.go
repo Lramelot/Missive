@@ -123,7 +123,7 @@ func TestUndecryptableMessageIsReadFromTheArchive(t *testing.T) {
 	b.store.PutMessage(Message{ID: "seen", ThreadID: testPeerID, TimestampMS: time.Now().Add(-time.Hour).UnixMilli()})
 	waits := make(chan time.Duration, 10)
 	release := make(chan struct{}, 10)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		if d == persistDelay {
 			return ctx.Err() == nil
 		}
@@ -133,7 +133,7 @@ func TestUndecryptableMessageIsReadFromTheArchive(t *testing.T) {
 		case <-ctx.Done():
 		}
 		return ctx.Err() == nil
-	}
+	})
 	var pages atomic.Int32
 	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		if pages.Add(1) == 2 {
@@ -162,12 +162,12 @@ func TestUndecryptableTriesAreLimited(t *testing.T) {
 	b, buf := groupBackend(t)
 	b.ensureE2EEThread(archiveChat())
 	var pages, waits atomic.Int32
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		if d != persistDelay {
 			waits.Add(1)
 		}
 		return ctx.Err() == nil
-	}
+	})
 	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		pages.Add(1)
 		return pageResult{ok: true}

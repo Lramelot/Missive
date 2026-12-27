@@ -55,7 +55,7 @@ func (p *pagedThread) pages() (latest int, refs []int64) {
 func gapBackend(t *testing.T, missing int) (*MetaBackend, *syncBuffer, *pagedThread) {
 	t.Helper()
 	b, buf, _ := loggedInBackend(t)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil })
 	p := &pagedThread{b: b}
 	for i := range 5 {
 		p.msgs = append(p.msgs, Message{ID: fmt.Sprintf("a%d", i), ThreadID: "5", TimestampMS: int64(gapSeenMS - (5-i)*10_000)})
@@ -274,12 +274,12 @@ func TestActivityWithoutMessageIsRetriedThenAbandoned(t *testing.T) {
 	var mu sync.Mutex
 	pages := 0
 	count := func() int { mu.Lock(); defer mu.Unlock(); return pages }
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		if d != persistDelay {
 			waits <- d
 		}
 		return ctx.Err() == nil
-	}
+	})
 	b.latestPageFn = func(context.Context, threadRec) pageResult {
 		mu.Lock()
 		defer mu.Unlock()
@@ -350,7 +350,7 @@ func archiveBackend(t *testing.T, fake *windowHistory, activity time.Time) (*Met
 	t.Helper()
 	b, buf, _ := newHistoryBackend(t, &fake.fakeHistory)
 	b.historyFactory = func(*messagix.Client) historyService { return fake }
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil })
 	b.handleTable(&table.LSTable{
 		LSVerifyHybridThreadExists: []*table.LSVerifyHybridThreadExists{{ThreadKey: testLegacyFB, ThreadJID: testPeer, ThreadType: table.ENCRYPTED_OVER_WA_ONE_TO_ONE, LastActivityTimestampMS: activity.UnixMilli()}},
 	}, modeHistory)

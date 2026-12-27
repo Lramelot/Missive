@@ -62,14 +62,14 @@ func TestEncryptedMessageConvertsAFacebookThread(t *testing.T) {
 func TestUnknownEncryptedThreadsAskForTheListOnce(t *testing.T) {
 	b, client, _ := liveBackend(t)
 	waits, release := make(chan time.Duration, 10), make(chan struct{})
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		if d == persistDelay {
 			return ctx.Err() == nil
 		}
 		waits <- d
 		<-release
 		return ctx.Err() == nil
-	}
+	})
 	synced := make(chan bool, 10)
 	b.threadListFn = func(ctx context.Context, got *messagix.Client) error {
 		synced <- got == client

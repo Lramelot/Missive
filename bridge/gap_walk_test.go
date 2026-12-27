@@ -214,7 +214,7 @@ func TestHistorySettlesTheActivity(t *testing.T) {
 	fake := &windowHistory{pageSize: historyPageSize}
 	at := time.Now().Add(-time.Hour)
 	b, _ := archiveBackend(t, fake, at.Add(10*time.Minute))
-	b.sleepFn = func(context.Context, time.Duration) bool { return false }
+	b.stubSleep(func(context.Context, time.Duration) bool { return false })
 	fake.items = []archiveItem{archiveText(archiveChat(), testPeerID, "a", "x", at)}
 	b.applyArchive(testPeerID, fake.items)
 	readArchive(t, b, fake)
@@ -241,7 +241,7 @@ func TestHistoryOfAnotherAccountIsNotAnnounced(t *testing.T) {
 	}}}
 	b, buf := archiveBackend(t, &fake.windowHistory, at.Add(10*time.Minute))
 	b.applyArchive(testPeerID, fake.items[:1])
-	b.sleepFn = func(context.Context, time.Duration) bool { return false }
+	b.stubSleep(func(context.Context, time.Duration) bool { return false })
 	fake.hook = func() {
 		b.mu.Lock()
 		b.gen++

@@ -140,7 +140,7 @@ type MetaBackend struct {
 	waConnectFn       func(cli *whatsmeow.Client) error
 	watchEvery        time.Duration
 	refreshFn         func(ctx context.Context, client *messagix.Client) bool
-	sleepFn           func(ctx context.Context, d time.Duration) bool
+	sleepFn           atomic.Pointer[sleepFunc]
 	afterSendMu       sync.Mutex
 	afterSendTail     map[string]chan struct{}
 	archive           archiveJobs
@@ -246,9 +246,11 @@ func (b *MetaBackend) endLife(renew bool) {
 	}
 }
 
+type sleepFunc func(ctx context.Context, d time.Duration) bool
+
 func (b *MetaBackend) sleep(ctx context.Context, d time.Duration) bool {
-	if b.sleepFn != nil {
-		return b.sleepFn(ctx, d)
+	if sleep := b.sleepFn.Load(); sleep != nil {
+		return (*sleep)(ctx, d)
 	}
 	return sleepCtx(ctx, d)
 }

@@ -153,7 +153,7 @@ func TestFirstMessageOfAFacebookConversationIsMissed(t *testing.T) {
 
 func TestRecoveredPageOfANewConversationIsNotMissedWhenOld(t *testing.T) {
 	b, buf, _ := encryptedBackend(t, nil)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil })
 	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		b.applyArchive(rec.ID, []archiveItem{archiveText(archiveChat(), testPeerID, "old", "x", time.Now().Add(-24*time.Hour))})
 		return pageResult{ok: true}

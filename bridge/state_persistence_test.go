@@ -94,14 +94,14 @@ func TestPersistSoonGroupsWrites(t *testing.T) {
 	b.ensureE2EEThread(waTypes.NewJID(testPeerID, waTypes.MessengerServer))
 	entered := make(chan time.Duration, 10)
 	release := make(chan struct{})
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		entered <- d
 		select {
 		case <-release:
 		case <-ctx.Done():
 		}
 		return ctx.Err() == nil
-	}
+	})
 	for i := range 20 {
 		b.recordNewMessage(Message{ID: fmt.Sprint("m", i), ThreadID: testPeerID, SenderID: testPeerID, TimestampMS: int64(1_000 + i), Text: "x"}, false)
 	}
@@ -148,10 +148,10 @@ func TestPersistSoonNeverBlocks(t *testing.T) {
 func TestTablesScheduleASaveOnlyWhenTheyChangeTheStore(t *testing.T) {
 	b, _, _ := loggedInBackend(t)
 	var sleeps atomic.Int32
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		sleeps.Add(1)
 		return true
-	}
+	})
 	b.handleTable(&table.LSTable{}, modeLive)
 	time.Sleep(50 * time.Millisecond)
 	if sleeps.Load() != 0 {
@@ -163,7 +163,7 @@ func TestTablesScheduleASaveOnlyWhenTheyChangeTheStore(t *testing.T) {
 
 func TestEncryptedEditsAndRevokesAreSavedSoon(t *testing.T) {
 	b, _, _ := loggedInBackend(t)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return true }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return true })
 	b.store.PutMessage(Message{ID: "W1", ThreadID: testPeerID, SenderID: testPeerID, TimestampMS: 1_000, Text: "x"})
 	b.applyEditOrRevoke(fbConversion{reactTarget: "W1", reactActor: testPeerID, reactEmoji: "👍", reactTS: 2_000})
 	waitFor(t, 5*time.Second, func() bool {

@@ -156,10 +156,10 @@ func TestConnectLoopRetriesTransientErrorsWithoutLimit(t *testing.T) {
 	defer cancel()
 	var calls int
 	var waits []time.Duration
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		waits = append(waits, d)
 		return ctx.Err() == nil
-	}
+	})
 	b.connectFn = func(ctx context.Context) error {
 		calls++
 		if calls == 25 {
@@ -195,7 +195,7 @@ func TestConnectLoopStopsOnPermanentError(t *testing.T) {
 	rec := &recordingEmitter{}
 	b.out = rec
 	calls := 0
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return true }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return true })
 	b.connectFn = func(ctx context.Context) error {
 		calls++
 		return httpclient.ErrCheckpointRequired
@@ -212,10 +212,10 @@ func TestE2EERetryNeverGivesUp(t *testing.T) {
 	rec := &recordingEmitter{}
 	b.out = rec
 	waited := make(chan time.Duration, 1)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		waited <- d
 		return false
-	}
+	})
 	b.e2eeRetries.Store(5)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

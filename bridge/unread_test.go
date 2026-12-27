@@ -397,7 +397,7 @@ func TestMissedFacebookMessagesAreFlaggedOnce(t *testing.T) {
 		b.handleTable(page(5, "mid.$third", now-200_000), modeHistory)
 		return pageResult{ok: true, oldestMS: now - 200_000, oldestID: "mid.$third"}
 	}
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil })
 	before := len(backfilledEvents(t, buf))
 	b.backfills.Store("5|latest", true)
 	rec, _ := b.store.Thread("5")

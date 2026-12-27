@@ -45,10 +45,10 @@ func offlineE2EE(t *testing.T, b *MetaBackend) *whatsmeow.Client {
 
 func recordedWaits(b *MetaBackend) chan time.Duration {
 	waits := make(chan time.Duration, 100)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		waits <- d
 		return false
-	}
+	})
 	return waits
 }
 
@@ -113,10 +113,10 @@ func TestMissingPageVersionIsRetriedSlowly(t *testing.T) {
 	rec := &recordingEmitter{}
 	b.out = rec
 	var waits []time.Duration
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		waits = append(waits, d)
 		return true
-	}
+	})
 	calls := 0
 	b.connectFn = func(ctx context.Context) error {
 		calls++
@@ -142,11 +142,11 @@ func TestMissingPageVersionIsRetriedSlowly(t *testing.T) {
 func TestWakeInterruptsTheRetryWait(t *testing.T) {
 	b, _, _ := loggedInBackend(t)
 	waiting := make(chan struct{}, 10)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		waiting <- struct{}{}
 		<-ctx.Done()
 		return false
-	}
+	})
 	var calls atomic.Int32
 	b.connectFn = func(ctx context.Context) error {
 		calls.Add(1)
@@ -484,7 +484,7 @@ func historySyncBackend(t *testing.T, svc historyService) (*MetaBackend, *messag
 	b.mu.Lock()
 	b.connCtx, b.connCancel = ctx, cancel
 	b.mu.Unlock()
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool { return false }
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool { return false })
 	b.refreshFn = func(context.Context, *messagix.Client) bool { return false }
 	client := b.currentClient()
 	loadClientState(t, client)
@@ -694,7 +694,7 @@ func staleThreads(b *MetaBackend, count int) {
 func TestEveryStaleThreadIsCaughtUpAfterASync(t *testing.T) {
 	for _, first := range []bool{false, true} {
 		b, client, _ := historySyncBackend(t, &failingHistory{})
-		b.sleepFn = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
+		b.stubSleep(func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil })
 		staleThreads(b, 25)
 		var pages, running, most atomic.Int32
 		b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {

@@ -24,6 +24,10 @@ func loggedInBackend(t *testing.T) (*MetaBackend, *syncBuffer, string) {
 	return b, buf, dir
 }
 
+func (b *MetaBackend) stubSleep(sleep sleepFunc) {
+	b.sleepFn.Store(&sleep)
+}
+
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

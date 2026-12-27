@@ -132,10 +132,10 @@ func loginAgain(t *testing.T, b *MetaBackend) {
 func TestRateLimitedPageIsRetriedSlowly(t *testing.T) {
 	b, _, _ := loggedInBackend(t)
 	var waits []time.Duration
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		waits = append(waits, d)
 		return len(waits) < 15
-	}
+	})
 	b.connectFn = func(ctx context.Context) error { return fmt.Errorf("page: %w", httpclient.ErrRateLimited) }
 	b.connectLoop(context.Background())
 	if last := waits[len(waits)-1]; last < 4*time.Minute || slices.Max(waits) > versionErrorBackoff {
@@ -257,7 +257,7 @@ func TestOnlyOneEncryptedRetryIsPending(t *testing.T) {
 	b, client, _ := liveBackend(t)
 	release := make(chan struct{})
 	var waiting, woken atomic.Int32
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		if d <= persistDelay {
 			return ctx.Err() == nil
 		}
@@ -267,7 +267,7 @@ func TestOnlyOneEncryptedRetryIsPending(t *testing.T) {
 		<-release
 		woken.Add(1)
 		return true
-	}
+	})
 	b.mu.Lock()
 	b.sess.User.ID = "0"
 	ctx := b.connCtx
@@ -287,12 +287,12 @@ func TestOnlyOneEncryptedRetryIsPending(t *testing.T) {
 func TestEncryptedRetryOfAnOldConnectionStops(t *testing.T) {
 	b, client, _ := liveBackend(t)
 	slept := make(chan struct{}, 10)
-	b.sleepFn = func(ctx context.Context, d time.Duration) bool {
+	b.stubSleep(func(ctx context.Context, d time.Duration) bool {
 		if d > persistDelay {
 			slept <- struct{}{}
 		}
 		return len(slept) < 2
-	}
+	})
 	b.mu.Lock()
 	b.sess.User.ID = "0"
 	b.client = nil
