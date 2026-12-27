@@ -7,6 +7,10 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+### Changed
+
+- The demo (`--demo`) follows the app language: its made-up chats now also exist in English.
+
 ## [0.4.0] - 2026-12-28
 
 ### Changed

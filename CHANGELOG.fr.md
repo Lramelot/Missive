@@ -8,6 +8,10 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+### Modifié
+
+- La démo (`--demo`) suit la langue de l'app : ses conversations fictives existent aussi en anglais.
+
 ## [0.4.0] - 2026-12-28
 
 ### Modifié

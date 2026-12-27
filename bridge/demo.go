@@ -141,10 +141,10 @@ func (d *DemoBackend) decorateDemo() {
 			}
 		}
 	}
-	d.store.SetNickname(demoPeople[0].ID, demoPeople[0].ID, "Cam 🌸")
-	d.store.SetNickname(demoPeople[9].ID, demoPeople[9].ID, "Loulou")
+	d.store.SetNickname(demoPeople[0].ID, demoPeople[0].ID, demoText("Cam 🌸"))
+	d.store.SetNickname(demoPeople[9].ID, demoPeople[9].ID, demoText("Loulou"))
 	groupID := strconv.FormatInt(7_000_000_000_000_000+int64(1)*7919, 10)
-	d.store.SetNickname(groupID, demoPeople[2].ID, "La boss")
+	d.store.SetNickname(groupID, demoPeople[2].ID, demoText("La boss"))
 }
 
 type DemoBackend struct {
@@ -185,7 +185,7 @@ func NewDemoBackend(dataDir, cacheDir string, out Emitter, log zerolog.Logger) *
 		cacheDir:  cacheDir,
 		rng:       rand.New(rand.NewPCG(42, uint64(time.Now().UnixNano()))),
 		loggedIn:  true,
-		user:      User{ID: "100004781234500", Name: "Moi Démo"},
+		user:      User{ID: "100004781234500", Name: demoText("Moi Démo")},
 		members:   make(map[string][]string),
 		generated: make(map[string]int),
 
@@ -215,7 +215,7 @@ func (d *DemoBackend) populate() {
 		if demoNoPicture[i] {
 			avatar = ""
 		}
-		d.store.SetContact(p.ID, p.Name, p.FirstName, avatar)
+		d.store.SetContact(p.ID, demoText(p.Name), demoText(p.FirstName), avatar)
 		switch {
 		case i%4 == 0:
 			d.store.SetPresence(p.ID, true, now, 0)
@@ -250,7 +250,7 @@ func (d *DemoBackend) populate() {
 		lastActivity := cursor
 		cursor -= int64(10+d.rng.IntN(600)) * 60_000 * int64(1+i/4)
 		d.store.UpdateThread(id, func(rec *threadRec) {
-			rec.Name = spec.Name
+			rec.Name = demoText(spec.Name)
 			rec.IsGroup = isGroup
 			rec.E2EE = spec.E2EE
 			rec.ThreadType = threadType
@@ -275,7 +275,7 @@ func (d *DemoBackend) populate() {
 			msgs[0].Deleted = false
 			msgs[0].Edited = false
 			msgs[0].Attachments = []Attachment{}
-			msgs[0].Text = demoLines[d.rng.IntN(len(demoLines))]
+			msgs[0].Text = d.randomLine()
 			d.addMention(&msgs[0], d.user.ID)
 		}
 		for _, msg := range msgs {
@@ -339,7 +339,7 @@ func (d *DemoBackend) makeMessage(threadID string, e2ee bool, ts int64, outgoing
 		ThreadID:    threadID,
 		SenderID:    sender,
 		SenderName:  senderName,
-		Text:        demoLines[d.rng.IntN(len(demoLines))],
+		Text:        d.randomLine(),
 		TimestampMS: ts,
 		IsOutgoing:  outgoing,
 		Attachments: []Attachment{},
@@ -381,10 +381,10 @@ func (d *DemoBackend) makeMessage(threadID string, e2ee bool, ts int64, outgoing
 		msg.Attachments = []Attachment{{
 			ID:          "link_0",
 			Kind:        "link",
-			URL:         link.url,
-			Title:       link.title,
-			Description: link.description,
-			Source:      link.source,
+			URL:         demoText(link.url),
+			Title:       demoText(link.title),
+			Description: demoText(link.description),
+			Source:      demoText(link.source),
 			Width:       1200,
 			Height:      630,
 		}}
@@ -415,9 +415,9 @@ func (d *DemoBackend) addMention(msg *Message, target string) {
 	if name == "" {
 		return
 	}
-	prefix := "Coucou "
+	prefix := demoText("Coucou ")
 	msg.Mentions = []Mention{{Offset: len(prefix), Length: len(name), UserID: target}}
-	msg.Text = prefix + name + " ! " + msg.Text
+	msg.Text = prefix + name + demoText(" ! ") + msg.Text
 }
 
 func (d *DemoBackend) requireLogin() error {
@@ -570,7 +570,7 @@ func (d *DemoBackend) simulateIncoming(ctx context.Context) {
 	msg.Deleted = false
 	msg.Edited = false
 	if msg.Text == "" && len(msg.Attachments) == 0 {
-		msg.Text = demoLines[d.rng.IntN(len(demoLines))]
+		msg.Text = d.randomLine()
 	}
 	d.store.PutMessage(msg)
 	d.store.UpdateThread(thread.ID, func(rec *threadRec) {

@@ -107,12 +107,12 @@ func (d *DemoBackend) populateThreadSettings() {
 		d.store.PutMessage(msg)
 		return msg
 	}
-	put(d.systemLine(coloc, false, colocTS-9*3_600_000, "Hugo a renommé le groupe « Coloc 🏠 »"))
-	put(d.systemLine(coloc, false, colocTS-8*3_600_000, "Léa a ajouté Lucas"))
+	put(d.systemLine(coloc, false, colocTS-9*3_600_000, demoText("Hugo a renommé le groupe « Coloc 🏠 »")))
+	put(d.systemLine(coloc, false, colocTS-8*3_600_000, demoText("Léa a ajouté Lucas")))
 	poll := d.demoMessage(coloc, false, colocTS-5*3_600_000, demoPeople[2].ID)
 	put(poll)
 	pollID := "poll_" + strconv.FormatInt(now%1_000_000, 10)
-	d.store.UpsertPoll(pollID, coloc, poll.ID, "Pizza ou raclette jeudi ?", []pollOptionRec{{ID: "opt_1", Text: "Pizza 🍕"}, {ID: "opt_2", Text: "Raclette 🧀"}, {ID: "opt_3", Text: "Les deux"}}, true)
+	d.store.UpsertPoll(pollID, coloc, poll.ID, demoText("Pizza ou raclette jeudi ?"), []pollOptionRec{{ID: "opt_1", Text: demoText("Pizza 🍕")}, {ID: "opt_2", Text: demoText("Raclette 🧀")}, {ID: "opt_3", Text: demoText("Les deux")}}, true)
 	d.store.SetPollVotes(pollID, demoPeople[1].ID, []string{"opt_1"}, poll.TimestampMS+60_000)
 	d.store.SetPollVotes(pollID, demoPeople[3].ID, []string{"opt_2", "opt_3"}, poll.TimestampMS+120_000)
 	d.store.SetPollVotes(pollID, self, []string{"opt_1"}, poll.TimestampMS+180_000)
@@ -127,20 +127,20 @@ func (d *DemoBackend) populateThreadSettings() {
 	annecyTS := d.latestTS(annecy)
 	location := d.demoMessage(annecy, false, annecyTS-4*3_600_000, demoPeople[6].ID)
 	lat, long := 45.8992, 6.1294
-	location.Attachments = []Attachment{{ID: "location_0", Kind: "location", Title: "Lac d'Annecy", Description: "Quai Napoléon III, 74000 Annecy", URL: mapsLink(&lat, &long, ""), Latitude: &lat, Longitude: &long}}
+	location.Attachments = []Attachment{{ID: "location_0", Kind: "location", Title: demoText("Lac d'Annecy"), Description: demoText("Quai Napoléon III, 74000 Annecy"), URL: mapsLink(&lat, &long, ""), Latitude: &lat, Longitude: &long}}
 	put(location)
 	forwarded := d.demoMessage(annecy, false, annecyTS-3*3_600_000, demoPeople[7].ID)
-	forwarded.Text = "Le programme du samedi : rando le matin, baignade l'après-midi."
+	forwarded.Text = demoText("Le programme du samedi : rando le matin, baignade l'après-midi.")
 	forwarded.Forwarded = true
 	put(forwarded)
-	put(d.systemLine(annecy, false, annecyTS-2*3_600_000, "Appel vidéo · 12 min"))
+	put(d.systemLine(annecy, false, annecyTS-2*3_600_000, demoText("Appel vidéo · 12 min")))
 
 	camilleTS := d.latestTS(camille)
 	story := d.demoMessage(camille, true, camilleTS-6*3_600_000, demoPeople[0].ID)
-	story.Text = "Trop belle cette vue 😍"
-	story.Attachments = []Attachment{{ID: "story_0", Kind: "story", Title: "A répondu à votre story"}}
+	story.Text = demoText("Trop belle cette vue 😍")
+	story.Attachments = []Attachment{{ID: "story_0", Kind: "story", Title: demoText("A répondu à votre story")}}
 	put(story)
-	put(d.systemLine(camille, true, camilleTS-5*3_600_000, "Appel manqué"))
+	put(d.systemLine(camille, true, camilleTS-5*3_600_000, demoText("Appel manqué")))
 	if path, waveform, duration, err := demoVoiceFile(d.cacheDir); err == nil {
 		voice := d.demoMessage(camille, true, camilleTS-4*3_600_000, demoPeople[0].ID)
 		voice.Attachments = []Attachment{{ID: "voice_0", Kind: "audio", MimeType: voiceMime, FileName: "audioclip.mp3", DurationMS: duration, Voice: true, Waveform: waveform}}
@@ -149,12 +149,12 @@ func (d *DemoBackend) populateThreadSettings() {
 	}
 
 	contact := d.demoMessage(nathan, true, d.latestTS(nathan)-3_600_000, demoPeople[5].ID)
-	contact.Attachments = []Attachment{{ID: "contact_0", Kind: "contact", Title: "Inès Leroy", Description: "+33 6 12 34 56 78"}}
+	contact.Attachments = []Attachment{{ID: "contact_0", Kind: "contact", Title: demoText("Inès Leroy"), Description: "+33 6 12 34 56 78"}}
 	put(contact)
-	put(d.systemLine(famille, true, d.latestTS(famille)-30*60_000, "Sarah a défini la réaction rapide sur ❤️"))
+	put(d.systemLine(famille, true, d.latestTS(famille)-30*60_000, demoText("Sarah a défini la réaction rapide sur ❤️")))
 
 	stranger := demoStrangers[0]
-	d.store.SetContact(stranger.ID, stranger.Name, stranger.FirstName, demoAvatarURL(stranger.ID))
+	d.store.SetContact(stranger.ID, demoText(stranger.Name), demoText(stranger.FirstName), demoAvatarURL(stranger.ID))
 	d.members[stranger.ID] = []string{stranger.ID}
 	d.store.UpdateThread(stranger.ID, func(rec *threadRec) {
 		rec.PeerID = stranger.ID
@@ -164,7 +164,7 @@ func (d *DemoBackend) populateThreadSettings() {
 		rec.UnreadCount = 1
 	})
 	request := d.demoMessage(stranger.ID, false, now-25*60_000, stranger.ID)
-	request.Text = "Bonjour ! Je crois qu'on s'est croisés au salon de la photo, je vous écris pour l'expo 📸"
+	request.Text = demoText("Bonjour ! Je crois qu'on s'est croisés au salon de la photo, je vous écris pour l'expo 📸")
 	put(request)
 	d.store.UpdateThread(stranger.ID, func(rec *threadRec) {
 		rec.LastActivityMS = request.TimestampMS
@@ -224,8 +224,8 @@ func (d *DemoBackend) SearchUsers(ctx context.Context, query string, limit int) 
 	needle := foldText(query)
 	var extra []UserResult
 	for _, p := range demoStrangers {
-		if strings.Contains(foldText(p.Name), needle) {
-			extra = append(extra, UserResult{ID: p.ID, Name: p.Name, AvatarURL: demoAvatarURL(p.ID), ThreadID: d.store.PeerThreadID(p.ID)})
+		if name := demoText(p.Name); strings.Contains(foldText(name), needle) {
+			extra = append(extra, UserResult{ID: p.ID, Name: name, AvatarURL: demoAvatarURL(p.ID), ThreadID: d.store.PeerThreadID(p.ID)})
 		}
 	}
 	return mergeSearchResults(results, extra, limit), nil
@@ -237,8 +237,8 @@ func (d *DemoBackend) knownPerson(userID string) (string, bool) {
 	}
 	for _, p := range demoStrangers {
 		if p.ID == userID {
-			d.store.SetContact(p.ID, p.Name, p.FirstName, demoAvatarURL(p.ID))
-			return p.Name, true
+			d.store.SetContact(p.ID, demoText(p.Name), demoText(p.FirstName), demoAvatarURL(p.ID))
+			return demoText(p.Name), true
 		}
 	}
 	return "", false
@@ -302,7 +302,7 @@ func (d *DemoBackend) CreateGroup(ctx context.Context, userIDs []string, name st
 		setAdmin(rec, d.user.ID, true)
 		rec.LastActivityMS = now
 	})
-	line := d.systemLine(id, false, now, "Vous avez créé le groupe")
+	line := d.systemLine(id, false, now, demoText("Vous avez créé le groupe"))
 	d.appendLive(line)
 	d.mu.Unlock()
 	d.emitNew(line)
@@ -379,9 +379,9 @@ func (d *DemoBackend) RenameThread(ctx context.Context, threadID, name string) e
 	return d.groupChange(threadID, false, func(rec *threadRec) (string, error) {
 		rec.Name = name
 		if name == "" {
-			return "Vous avez retiré le nom du groupe", nil
+			return demoText("Vous avez retiré le nom du groupe"), nil
 		}
-		return fmt.Sprintf("Vous avez renommé le groupe « %s »", name), nil
+		return fmt.Sprintf(demoText("Vous avez renommé le groupe « %s »"), name), nil
 	})
 }
 
@@ -391,7 +391,7 @@ func (d *DemoBackend) SetThreadImage(ctx context.Context, threadID, path string)
 	}
 	return d.groupChange(threadID, false, func(rec *threadRec) (string, error) {
 		rec.AvatarURL = demoAvatarURL("group-" + rec.ID + "-" + strconv.FormatInt(time.Now().UnixMilli(), 10))
-		return "Vous avez changé la photo du groupe", nil
+		return demoText("Vous avez changé la photo du groupe"), nil
 	})
 }
 
@@ -411,7 +411,7 @@ func (d *DemoBackend) AddParticipants(ctx context.Context, threadID string, user
 				d.members[rec.ID] = append(d.members[rec.ID], u)
 			}
 		}
-		return "Vous avez ajouté " + strings.Join(names, ", "), nil
+		return demoText("Vous avez ajouté ") + strings.Join(names, ", "), nil
 	})
 }
 
@@ -427,7 +427,7 @@ func (d *DemoBackend) RemoveParticipant(ctx context.Context, threadID, userID st
 		delete(rec.Members, userID)
 		delete(rec.Admins, userID)
 		d.members[rec.ID] = slices.DeleteFunc(slices.Clone(d.members[rec.ID]), func(m string) bool { return m == userID })
-		return fmt.Sprintf("Vous avez retiré %s du groupe", name), nil
+		return fmt.Sprintf(demoText("Vous avez retiré %s du groupe"), name), nil
 	})
 }
 
@@ -435,7 +435,7 @@ func (d *DemoBackend) LeaveThread(ctx context.Context, threadID string) error {
 	return d.groupChange(threadID, false, func(rec *threadRec) (string, error) {
 		delete(rec.Members, d.user.ID)
 		delete(rec.Admins, d.user.ID)
-		return "Vous avez quitté le groupe", nil
+		return demoText("Vous avez quitté le groupe"), nil
 	})
 }
 
@@ -449,9 +449,9 @@ func (d *DemoBackend) SetAdmin(ctx context.Context, threadID, userID string, adm
 			return "", nil
 		}
 		if admin {
-			return fmt.Sprintf("Vous avez nommé %s administrateur", name), nil
+			return fmt.Sprintf(demoText("Vous avez nommé %s administrateur"), name), nil
 		}
-		return fmt.Sprintf("Vous avez retiré les droits d'administrateur de %s", name), nil
+		return fmt.Sprintf(demoText("Vous avez retiré les droits d'administrateur de %s"), name), nil
 	})
 }
 

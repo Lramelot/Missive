@@ -23,6 +23,7 @@ func run() int {
 	dataDir := flag.String("data-dir", "", "directory where the bridge persists its session")
 	cacheDir := flag.String("cache-dir", "", "directory for downloaded media, thumbnails and avatars (defaults to --data-dir)")
 	demo := flag.Bool("demo", false, "run with a fake offline backend")
+	demoLanguage := flag.String("demo-locale", LocaleFrench, "language of the fake conversations (fr, en)")
 	logLevel := flag.String("log-level", "info", "log level (trace, debug, info, warn, error)")
 	flag.Parse()
 
@@ -70,6 +71,7 @@ func run() int {
 	out := NewOutput(os.Stdout, log)
 	var backend Backend
 	if *demo {
+		demoLocale = *demoLanguage
 		backend = NewDemoBackend(absDir, absCache, out, log.With().Str("component", "demo").Logger())
 	} else {
 		applyConnectionLimits()

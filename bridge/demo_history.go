@@ -60,7 +60,7 @@ func (d *DemoBackend) RestoreHistory(ctx context.Context, pin string) error {
 		msg := d.makeMessage(th.ID, true, ts, len(bumped)%2 == 1)
 		msg.Deleted = false
 		if msg.Text == "" && len(msg.Attachments) == 0 {
-			msg.Text = demoLines[d.rng.IntN(len(demoLines))]
+			msg.Text = d.randomLine()
 		}
 		d.store.PutMessage(msg)
 		d.store.UpdateThread(th.ID, func(rec *threadRec) {

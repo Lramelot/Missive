@@ -320,6 +320,8 @@ impl BridgeOptions {
         ];
         if self.demo {
             args.push("--demo".into());
+            args.push("--demo-locale".into());
+            args.push(crate::i18n::current().into());
         }
         args
     }
@@ -857,7 +859,8 @@ mod tests {
             .into_iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args, ["--data-dir", "data", "--cache-dir", "cache", "--demo"]);
+        assert_eq!(args[..6], ["--data-dir", "data", "--cache-dir", "cache", "--demo", "--demo-locale"]);
+        assert!(["fr", "en"].contains(&args[6].as_str()));
         if let (Some(normal), Some(demo)) = (cache_dir(false), cache_dir(true)) {
             assert!(normal.ends_with(PathBuf::from("Missive").join("cache")));
             assert!(demo.ends_with(PathBuf::from("Missive").join("cache-demo")));
