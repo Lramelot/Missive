@@ -447,6 +447,26 @@ fn windows_label(
     label
 }
 
+fn encode_query(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (byte as char).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+pub fn issue_url(template: &str, fields: &[(&str, &str)]) -> String {
+    let repository = crate::updates::FEED_URL
+        .filter(|url| url.starts_with("https://github.com/"))
+        .unwrap_or("https://github.com/Lramelot/Missive");
+    let mut url = format!("{repository}/issues/new?template={template}");
+    for (name, value) in fields {
+        url.push_str(&format!("&{name}={}", encode_query(value)));
+    }
+    url
+}
+
 pub struct ReportInput {
     pub version: String,
     pub installed: bool,
@@ -496,8 +516,8 @@ pub fn compose_report(input: &ReportInput, now: DateTime<Utc>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        FLUSH_MARKER, ReportInput, RotatingLog, compose_report, last_lines, panic_line, pump,
-        rotate, rotated_path, stamp, windows_label,
+        FLUSH_MARKER, ReportInput, RotatingLog, compose_report, issue_url, last_lines, panic_line,
+        pump, rotate, rotated_path, stamp, windows_label,
     };
     use std::io::{self, Read};
 
@@ -689,6 +709,16 @@ mod tests {
         );
         assert!(label.starts_with("Windows 11 Professional 25H2 (build 26300.7171) "));
         assert!(windows_label(Some("19045".into()), None, None, None).starts_with("Windows 10 (build 19045) "));
+    }
+
+    #[::core::prelude::v1::test]
+    fn issue_form_is_prefilled_with_encoded_fields() {
+        let url = issue_url("bug.yml", &[("version", "0.4.0"), ("system", "Windows 11 (build 1) & é")]);
+        assert!(url.starts_with("https://github.com/"));
+        assert!(url.ends_with(
+            "/issues/new?template=bug.yml&version=0.4.0&system=Windows%2011%20%28build%201%29%20%26%20%C3%A9"
+        ));
+        assert!(issue_url("idea.yml", &[]).ends_with("/issues/new?template=idea.yml"));
     }
 
     #[::core::prelude::v1::test]

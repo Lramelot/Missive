@@ -279,11 +279,17 @@ settings:
       fr: "Rechercher maintenant"
   diagnostic:
     title:
-      en: "Diagnostic log"
-      fr: "Journal de diagnostic"
+      en: "Help and diagnostics"
+      fr: "Aide et diagnostic"
     description:
-      en: "Version, system and recent application log, without the content of your messages. Useful for reporting a problem."
-      fr: "Version, système et journal récent de l'application, sans le contenu de vos messages. Utile pour signaler un problème."
+      en: "Version, system and recent application log, without the content of your messages. Reporting a problem copies it and opens a public form: nothing is sent until you submit it."
+      fr: "Version, système et journal récent de l'application, sans le contenu de vos messages. Signaler un problème le copie et ouvre un formulaire public : rien n'est envoyé tant que vous ne validez pas."
+    report:
+      en: "Report a problem"
+      fr: "Signaler un problème"
+    suggest:
+      en: "Suggest an idea"
+      fr: "Proposer une idée"
     copy:
       en: "Copy diagnostics"
       fr: "Copier le diagnostic"

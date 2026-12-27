@@ -380,6 +380,21 @@ impl MissiveApp {
         cx.open_with_system(&dir);
     }
 
+    pub(crate) fn report_problem(&mut self, cx: &mut Context<Self>) {
+        self.copy_diagnostic(cx);
+        cx.open_url(&diagnostics::issue_url(
+            "bug.yml",
+            &[
+                ("version", &updates::current_version()),
+                ("system", &diagnostics::os_description()),
+            ],
+        ));
+    }
+
+    pub(crate) fn suggest_idea(&mut self, cx: &mut Context<Self>) {
+        cx.open_url(&diagnostics::issue_url("idea.yml", &[]));
+    }
+
     pub(crate) fn copy_diagnostic(&mut self, cx: &mut Context<Self>) {
         let bridge = self.bridge();
         let link = match self.link {

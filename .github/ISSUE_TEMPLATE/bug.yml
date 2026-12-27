@@ -1,0 +1,39 @@
+name: Signaler un problème / Report a problem
+description: Quelque chose ne marche pas / Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Ce formulaire est public.** N'y mettez ni message privé, ni nom, ni code PIN, ni mot de passe. Cachez les noms sur vos captures.
+
+        **This form is public.** Leave out private messages, names, your PIN and passwords. Hide names on your screenshots.
+  - type: textarea
+    id: description
+    attributes:
+      label: Que se passe-t-il ? / What happens?
+      description: Ce que vous faisiez, ce que vous attendiez, ce qui s'est passé. / What you were doing, what you expected, what happened.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Système / System
+      placeholder: Windows 11, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Diagnostic
+      description: >-
+        « Signaler un problème » dans Pinson l'a déjà copié : collez-le ici (Ctrl+V) et relisez-le.
+        "Report a problem" in Pinson has already copied it: paste it here (Ctrl+V) and read it through.
+      render: text

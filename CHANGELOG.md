@@ -12,6 +12,11 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 - Missive is now called Pinson, with a new logo. Your session, settings and messages are kept. An icon
   pinned to the taskbar keeps the old name until you pin it again.
 
+### Added
+
+- Settings > Diagnostics: "Report a problem" copies the diagnostics and opens a prefilled GitHub form,
+  "Suggest an idea" opens another one. Nothing is sent unless you submit it.
+
 ## [0.3.5] - 2026-12-27
 
 ### Added

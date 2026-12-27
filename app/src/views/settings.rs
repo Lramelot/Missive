@@ -1032,8 +1032,24 @@ impl MissiveApp {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        Button::new("copy-diagnostic")
+                        Button::new("report-problem")
                             .outline()
+                            .small()
+                            .icon(IconName::Pencil)
+                            .label(t!("settings.diagnostic.report"))
+                            .on_click(cx.listener(|this, _, _, cx| this.report_problem(cx))),
+                    )
+                    .child(
+                        Button::new("suggest-idea")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Plus)
+                            .label(t!("settings.diagnostic.suggest"))
+                            .on_click(cx.listener(|this, _, _, cx| this.suggest_idea(cx))),
+                    )
+                    .child(
+                        Button::new("copy-diagnostic")
+                            .ghost()
                             .small()
                             .icon(IconName::Copy)
                             .label(t!("settings.diagnostic.copy"))
