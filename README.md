@@ -9,7 +9,7 @@ based on [mautrix-meta](https://github.com/mautrix/meta).
 The interface is available in English and French: it follows your system language, and you can
 change it in Settings.
 
-![Pinson, light theme](docs/images/clair.png)
+![Pinson, light theme](docs/images/light.png)
 
 > **Disclaimer.** Pinson is neither affiliated with nor endorsed by Meta. Using an unofficial
 > client goes against Meta's terms of service and may lead to an account check or suspension. Use
@@ -38,7 +38,7 @@ change it in Settings.
   notification area, detachable window, launch at startup, automatic updates, light and dark
   themes, adjustable text size.
 
-![Pinson, dark theme](docs/images/sombre.png)
+![Pinson, dark theme](docs/images/dark.png)
 
 ## Install
 
@@ -96,7 +96,7 @@ To build the Windows installer: `packaging/build-windows.ps1` (see
 
 The interface starts the bridge as a child process and talks to it over stdin/stdout.
 
-![Emoji picker](docs/images/emojis.png)
+![Emoji picker](docs/images/emojis-en.png)
 
 ## License
 
