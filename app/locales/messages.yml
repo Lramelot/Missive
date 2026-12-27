@@ -426,8 +426,8 @@ views:
       en: "Restore encrypted history"
       fr: "Restaurer l'historique chiffré"
     description:
-      en: "Your private conversations are end-to-end encrypted. To get their messages back, Missive restores your Messenger backup with your PIN, the one messenger.com asks for on a new device."
-      fr: "Tes conversations privées sont chiffrées de bout en bout. Pour retrouver leurs messages, Missive restaure ta sauvegarde Messenger avec ton code PIN, celui que messenger.com demande sur un nouvel appareil."
+      en: "Your private conversations are end-to-end encrypted. To get their messages back, Pinson restores your Messenger backup with your PIN, the one messenger.com asks for on a new device."
+      fr: "Tes conversations privées sont chiffrées de bout en bout. Pour retrouver leurs messages, Pinson restaure ta sauvegarde Messenger avec ton code PIN, celui que messenger.com demande sur un nouvel appareil."
     attempts_warning:
       en: "Meta limits the number of attempts. If in doubt, check your PIN on messenger.com."
       fr: "Meta limite le nombre d'essais. En cas de doute, vérifie ton PIN sur messenger.com."
@@ -439,8 +439,8 @@ views:
       fr: "Restaurer"
   login:
     welcome:
-      en: "Welcome to Missive"
-      fr: "Bienvenue sur Missive"
+      en: "Welcome to Pinson"
+      fr: "Bienvenue sur Pinson"
     tagline:
       en: "Messenger, as a native app."
       fr: "Messenger, en application native."

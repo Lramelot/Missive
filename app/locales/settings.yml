@@ -183,8 +183,8 @@ settings:
       fr: "Vos contacts voient que vous êtes en train d'écrire."
   window:
     tray_title:
-      en: "Keep Missive in the notification area"
-      fr: "Garder Missive dans la zone de notification"
+      en: "Keep Pinson in the notification area"
+      fr: "Garder Pinson dans la zone de notification"
     tray_description:
       en: "Closing the window hides it instead of quitting."
       fr: "Fermer la fenêtre la masque au lieu de quitter."
@@ -192,8 +192,8 @@ settings:
       en: "Launch at startup"
       fr: "Lancer au démarrage"
     autostart_description:
-      en: "Missive starts in the background when you sign in."
-      fr: "Missive démarre en arrière-plan à l'ouverture de session."
+      en: "Pinson starts in the background when you sign in."
+      fr: "Pinson démarre en arrière-plan à l'ouverture de session."
   appearance:
     theme_system:
       en: "System"
@@ -240,8 +240,8 @@ settings:
       fr: "Automatique"
   threads:
     archived_title:
-      en: "Archived in Missive"
-      fr: "Archivées dans Missive"
+      en: "Archived in Pinson"
+      fr: "Archivées dans Pinson"
     archived_none:
       en: "No locally archived conversations."
       fr: "Aucune discussion archivée localement."
@@ -303,8 +303,8 @@ settings:
 system:
   toast:
     restarted_after_error:
-      en: "Missive restarted after an error"
-      fr: "Missive a redémarré après une erreur"
+      en: "Pinson restarted after an error"
+      fr: "Pinson a redémarré après une erreur"
     reply_kept_as_draft:
       en: "Reply kept as a draft"
       fr: "Réponse gardée en brouillon"

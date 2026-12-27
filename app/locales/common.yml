@@ -67,8 +67,8 @@ common:
       en: "The Messenger bridge stopped, restarting…"
       fr: "Le bridge Messenger s'est arrêté, redémarrage…"
     gave_up:
-      en: "It stopped 5 times in 5 minutes, so Missive no longer restarts it automatically."
-      fr: "Il s'est arrêté 5 fois en 5 minutes : Missive ne le relance plus automatiquement."
+      en: "It stopped 5 times in 5 minutes, so Pinson no longer restarts it automatically."
+      fr: "Il s'est arrêté 5 fois en 5 minutes : Pinson ne le relance plus automatiquement."
     exit_code:
       en: "Exit code: %{code}"
       fr: "Code de sortie : %{code}"

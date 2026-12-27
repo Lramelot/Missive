@@ -37,9 +37,9 @@ impl Render for MissiveApp {
         let p = Palette::get(cx);
         let unread = self.total_unread();
         let title = if unread > 0 {
-            format!("({unread}) Missive")
+            format!("({unread}) Pinson")
         } else {
-            "Missive".to_string()
+            "Pinson".to_string()
         };
         if title != self.window_title {
             window.set_window_title(&title);
@@ -359,7 +359,7 @@ impl MissiveApp {
                     div()
                         .text_size(px(13.))
                         .font_weight(FontWeight::BOLD)
-                        .child("Missive"),
+                        .child("Pinson"),
                 )
                 .when(
                     main && self.link != Link::Online,

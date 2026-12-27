@@ -133,7 +133,7 @@ pub fn register() {
     let path = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
     let result = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey(&path)
-        .and_then(|(key, _)| key.set_value("DisplayName", &"Missive"));
+        .and_then(|(key, _)| key.set_value("DisplayName", &"Pinson"));
     if let Err(err) = result {
         eprintln!("[app] notification registration failed: {err}");
     }
@@ -293,7 +293,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn a_toast_without_a_thread_only_shows_the_app() {
         let xml = toast_xml(&Notification {
-            title: "Missive".into(),
+            title: "Pinson".into(),
             body: "x".into(),
             thread_id: String::new(),
         });

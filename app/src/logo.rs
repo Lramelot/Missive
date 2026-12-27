@@ -1,6 +1,6 @@
 const TILE: [u8; 3] = [0x24, 0x46, 0xC7];
 const MARK: [u8; 3] = [0xFF, 0xFF, 0xFF];
-const DOT: [u8; 3] = [0xF2, 0xA9, 0x3B];
+const BEAK: [u8; 3] = [0xF2, 0xA9, 0x3B];
 const SAMPLES: u32 = 4;
 
 fn in_rounded_rect(x: f32, y: f32) -> bool {
@@ -22,44 +22,52 @@ fn segment_distance(px: f32, py: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
-fn in_mark(x: f32, y: f32, width: f32) -> bool {
-    const POINTS: [(f32, f32); 5] = [(15.0, 46.0), (15.0, 27.0), (32.0, 40.0), (49.0, 27.0), (49.0, 46.0)];
-    POINTS
-        .windows(2)
-        .any(|pair| segment_distance(x, y, pair[0], pair[1]) <= width / 2.0)
+fn in_circle(x: f32, y: f32, center: (f32, f32), radius: f32) -> bool {
+    let (dx, dy) = (x - center.0, y - center.1);
+    dx * dx + dy * dy <= radius * radius
 }
 
-fn circle_distance(x: f32, y: f32) -> f32 {
-    let (dx, dy) = (x - 52.0, y - 12.0);
-    (dx * dx + dy * dy).sqrt()
+fn in_triangle(x: f32, y: f32, points: [(f32, f32); 3]) -> bool {
+    let sides = [0, 1, 2].map(|i| {
+        let (a, b) = (points[i], points[(i + 1) % 3]);
+        (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0)
+    });
+    sides.iter().all(|side| *side >= 0.0) || sides.iter().all(|side| *side <= 0.0)
 }
 
-fn sample(x: f32, y: f32, mark_width: f32, dot: bool) -> Option<[u8; 3]> {
-    if dot {
-        let distance = circle_distance(x, y);
-        if distance <= 7.0 {
-            return Some(DOT);
-        }
-        if distance <= 10.0 {
-            return in_rounded_rect(x, y).then_some(TILE);
-        }
-    }
+fn in_wing(x: f32, y: f32) -> bool {
+    const POINTS: [(f32, f32); 7] = [
+        (18.0, 33.0),
+        (19.3, 35.9),
+        (21.2, 38.2),
+        (23.5, 40.0),
+        (26.2, 41.0),
+        (29.4, 41.4),
+        (32.0, 41.0),
+    ];
+    POINTS.windows(2).any(|pair| segment_distance(x, y, pair[0], pair[1]) <= 1.6)
+}
+
+fn sample(x: f32, y: f32, size: u32) -> Option<[u8; 3]> {
     if !in_rounded_rect(x, y) {
         return None;
     }
-    Some(if in_mark(x, y, mark_width) { MARK } else { TILE })
+    let small = size <= 24;
+    let eye = if small { 4.0 } else { 3.0 };
+    Some(if in_circle(x, y, (37.0, 27.0), eye) || (!small && in_wing(x, y)) {
+        TILE
+    } else if in_circle(x, y, (30.0, 32.0), 18.0)
+        || in_triangle(x, y, [(13.0, 38.0), (27.0, 49.0), (9.0, 54.0)])
+    {
+        MARK
+    } else if in_triangle(x, y, [(45.0, 23.0), (58.0, 31.0), (46.0, 38.0)]) {
+        BEAK
+    } else {
+        TILE
+    })
 }
 
-pub fn mark_width(size: u32) -> f32 {
-    match size {
-        0..=20 => 9.0,
-        21..=40 => 7.0,
-        _ => 6.5,
-    }
-}
-
-pub fn render_rgba(size: u32, dot: bool) -> Vec<u8> {
-    let width = mark_width(size);
+pub fn render_rgba(size: u32) -> Vec<u8> {
     let scale = 64.0 / size as f32;
     let mut rgba = vec![0u8; (size * size * 4) as usize];
     for py in 0..size {
@@ -70,7 +78,7 @@ pub fn render_rgba(size: u32, dot: bool) -> Vec<u8> {
                 for sx in 0..SAMPLES {
                     let x = (px as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale;
                     let y = (py as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale;
-                    if let Some(color) = sample(x, y, width, dot) {
+                    if let Some(color) = sample(x, y, size) {
                         hits += 1;
                         for channel in 0..3 {
                             sum[channel] += color[channel] as u32;
@@ -95,7 +103,7 @@ pub fn render_rgba(size: u32, dot: bool) -> Vec<u8> {
 fn write_ico(sizes: &[u32]) -> Vec<u8> {
     let images: Vec<(u32, Vec<u8>)> = sizes
         .iter()
-        .map(|&size| (size, dib(size, &render_rgba(size, size >= 32))))
+        .map(|&size| (size, dib(size, &render_rgba(size))))
         .collect();
     let mut out = Vec::new();
     out.extend_from_slice(&0u16.to_le_bytes());
@@ -240,15 +248,14 @@ fn rasterize(size: u32, mut sample: impl FnMut(f32, f32) -> Option<[u8; 3]>) -> 
 
 pub fn tray_rgba(size: u32, unread: u32) -> Vec<u8> {
     if unread == 0 {
-        return render_rgba(size, false);
+        return render_rgba(size);
     }
     let s = size as f32;
     let badge = Badge::new(s * 0.69, s * 0.69, s * 0.31, s * 0.05, unread);
-    let width = mark_width(size);
     let scale = 64.0 / s;
     rasterize(size, |x, y| match badge.sample(x, y) {
         Some(inside) => inside,
-        None => sample(x * scale, y * scale, width, false),
+        None => sample(x * scale, y * scale, size),
     })
 }
 
@@ -266,7 +273,7 @@ pub fn overlay_resource(size: u32, count: u32) -> Vec<u8> {
 
 #[cfg(windows)]
 pub fn icon_resource(size: u32) -> Vec<u8> {
-    dib(size, &render_rgba(size, size >= 32))
+    dib(size, &render_rgba(size))
 }
 
 #[cfg(any(windows, test))]
@@ -297,12 +304,13 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn icon_has_tile_mark_and_transparent_corners() {
-        let rgba = render_rgba(64, true);
+        let rgba = render_rgba(64);
         let pixel = |x: usize, y: usize| &rgba[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
         assert_eq!(pixel(0, 0)[3], 0);
         assert_eq!(&pixel(32, 55)[..3], &TILE);
-        assert_eq!(&pixel(15, 36)[..3], &MARK);
-        assert_eq!(&pixel(52, 12)[..3], &DOT);
+        assert_eq!(&pixel(30, 20)[..3], &MARK);
+        assert_eq!(&pixel(50, 30)[..3], &BEAK);
+        assert_eq!(&pixel(37, 27)[..3], &TILE);
     }
 
     #[::core::prelude::v1::test]
@@ -328,8 +336,8 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn tray_without_unread_is_plain_logo() {
-        assert_eq!(tray_rgba(32, 0), render_rgba(32, false));
-        assert_ne!(tray_rgba(32, 4), render_rgba(32, false));
+        assert_eq!(tray_rgba(32, 0), render_rgba(32));
+        assert_ne!(tray_rgba(32, 4), render_rgba(32));
     }
 
     #[::core::prelude::v1::test]

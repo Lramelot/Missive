@@ -8,6 +8,12 @@ Les changements notables de Missive sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+### Modifié
+
+- Missive s'appelle maintenant Pinson, avec un nouveau logo. Votre session, vos réglages et vos
+  messages sont conservés. L'icône épinglée à la barre des tâches garde l'ancien nom tant que vous ne
+  l'épinglez pas à nouveau.
+
 ## [0.3.5] - 2026-12-27
 
 ### Ajouté

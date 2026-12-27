@@ -33,7 +33,7 @@ func localeSampleDoc(locale string) exportDoc {
 	}
 }
 
-var frenchExportWords = []string{"exporté", "Vous", "Inconnu", "Transféré", "transféré", "modifié", "retiré", "Vidéo", "Message vocal", "Fichier", "Autocollant", "Position", "Pièce jointe", "Sondage", "Réactions", "En réponse", "lundi", "mars", "août", `lang="fr"`, "Export Missive"}
+var frenchExportWords = []string{"exporté", "Vous", "Inconnu", "Transféré", "transféré", "modifié", "retiré", "Vidéo", "Message vocal", "Fichier", "Autocollant", "Position", "Pièce jointe", "Sondage", "Réactions", "En réponse", "lundi", "mars", "août", `lang="fr"`, "Export Pinson"}
 
 func TestExportMarkdownInEnglish(t *testing.T) {
 	var md strings.Builder
@@ -42,7 +42,7 @@ func TestExportMarkdownInEnglish(t *testing.T) {
 	}
 	out := md.String()
 	for _, want := range []string{
-		"_5 messages · exported on August 15, 2024 at 14:07 from Missive_\n",
+		"_5 messages · exported on August 15, 2024 at 14:07 from Pinson_\n",
 		"\n## Monday, March 4, 2024\n",
 		"\n## Wednesday, March 6, 2024\n",
 		"\nReactions: 👍 2\n",
@@ -71,7 +71,7 @@ func TestExportHTMLInEnglish(t *testing.T) {
 	out := page.String()
 	for _, want := range []string{
 		`<html lang="en">`,
-		`<p class="meta">5 messages · exported on August 15, 2024 at 14:07 from Missive</p>`,
+		`<p class="meta">5 messages · exported on August 15, 2024 at 14:07 from Pinson</p>`,
 		`<h2 class="day">Monday, March 4, 2024</h2>`,
 		`<div class="who">You · `,
 		`title="2024-03-04 09:06"`,
@@ -83,7 +83,7 @@ func TestExportHTMLInEnglish(t *testing.T) {
 		`<span class="att">Attachment</span>`,
 		`<p class="text">Poll: Q?</p>`,
 		`<li>C — 1,234 votes</li>`,
-		`<footer>Missive export · August 15, 2024</footer>`,
+		`<footer>Pinson export · August 15, 2024</footer>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("English page misses %q:\n%s", want, out)
@@ -109,7 +109,7 @@ func TestExportLocaleFallsBackToFrench(t *testing.T) {
 	if err := renderExportHTML(&page, localeSampleDoc("")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(page.String(), `<html lang="fr">`) || !strings.Contains(page.String(), "5 messages · exporté le 15 août 2024 à 14:07 depuis Missive") {
+	if !strings.Contains(page.String(), `<html lang="fr">`) || !strings.Contains(page.String(), "5 messages · exporté le 15 août 2024 à 14:07 depuis Pinson") {
 		t.Fatal("an export without locale must stay in French")
 	}
 }

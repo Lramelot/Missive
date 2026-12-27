@@ -50,7 +50,7 @@ fn main() {
         return;
     };
     notifications::register();
-    let http_client = ReqwestClient::user_agent("Missive").expect("failed to create HTTP client");
+    let http_client = ReqwestClient::user_agent("Pinson").expect("failed to create HTTP client");
     gpui_kit::application()
         .with_http_client(Arc::new(http_client))
         .with_assets(Assets)

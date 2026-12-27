@@ -242,8 +242,8 @@ planner:
       en: "%{name}: %{text}"
       fr: "%{name} : %{text}"
     open_to_retry:
-      en: "Open Missive to resend or delete it"
-      fr: "Ouvrez Missive pour le renvoyer ou le supprimer"
+      en: "Open Pinson to resend or delete it"
+      fr: "Ouvrez Pinson pour le renvoyer ou le supprimer"
     not_sent_title:
       en: "Scheduled message not sent"
       fr: "Message programmé non envoyé"

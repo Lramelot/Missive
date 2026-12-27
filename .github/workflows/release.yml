@@ -83,7 +83,7 @@ jobs:
           --repoUrl "https://github.com/${{ github.repository }}"
           --token "$GITHUB_TOKEN"
           --publish
-          --releaseName "Missive ${{ steps.version.outputs.version }}"
+          --releaseName "Pinson ${{ steps.version.outputs.version }}"
           --tag "${{ github.ref_name }}"
           --channel win
           --outputDir target/packaging/windows/releases
@@ -164,7 +164,7 @@ jobs:
             --repoUrl "https://github.com/${{ github.repository }}" \
             --token "$GITHUB_TOKEN" \
             --publish \
-            --releaseName "Missive ${{ steps.version.outputs.version }}" \
+            --releaseName "Pinson ${{ steps.version.outputs.version }}" \
             --tag "$RELEASE_TAG" \
             --channel osx \
             --outputDir target/packaging/macos/releases \

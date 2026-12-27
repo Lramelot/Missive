@@ -55,8 +55,8 @@ thread_ops:
       fr: "Un dossier porte déjà ce nom."
   toast:
     archived:
-      en: "Chat archived in Missive"
-      fr: "Discussion archivée dans Missive"
+      en: "Chat archived in Pinson"
+      fr: "Discussion archivée dans Pinson"
     unarchived:
       en: "Chat unarchived"
       fr: "Discussion désarchivée"

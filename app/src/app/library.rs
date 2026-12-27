@@ -1311,7 +1311,7 @@ impl MissiveApp {
                         .to_string_lossy()
                         .into_owned(),
                     None => format!(
-                        "Missive {}.{extension}",
+                        "Pinson {}.{extension}",
                         chrono::Local::now().format("%Y-%m-%d %H%M%S")
                     ),
                 };

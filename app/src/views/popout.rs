@@ -168,7 +168,7 @@ impl Render for Popout {
         let title = thread
             .as_ref()
             .map(display_name)
-            .unwrap_or_else(|| "Missive".into());
+            .unwrap_or_else(|| "Pinson".into());
         window.set_window_title(&title);
         let has_text = !self.composer.read(cx).value().trim().is_empty();
         let thread_id = self.thread_id.clone();
@@ -199,7 +199,7 @@ impl Render for Popout {
                             div()
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::BOLD)
-                                .child("Missive"),
+                                .child("Pinson"),
                         ),
                 ),
             )

@@ -17,7 +17,7 @@ pub struct Tray {
 
 fn tooltip(unread: u32) -> String {
     if unread == 0 {
-        "Missive".to_string()
+        "Pinson".to_string()
     } else {
         tn!("desktop.tray.tooltip_unread", unread).into_owned()
     }
@@ -42,7 +42,7 @@ impl Tray {
         let icon = tray_icon::TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
-            .with_tooltip("Missive")
+            .with_tooltip("Pinson")
             .with_icon(icon(0)?)
             .build()
             .map_err(|err| eprintln!("[app] tray icon unavailable: {err}"))

@@ -6,6 +6,11 @@ AppUserModelID Windows : `Missive.Desktop` (nécessaire aux notifications). La v
 `[workspace.package]` dans le `Cargo.toml` racine. Les données utilisateur
 (`%APPDATA%\Missive`, `~/Library/Application Support/Missive`) ne sont jamais touchées.
 
+L'appli s'appelle Pinson depuis la version 0.4.0, mais seul le nom visible a changé (`--packTitle`,
+titres, textes). Identifiant de paquet, exécutables, dossiers de données, AppUserModelID, démarrage
+automatique et clés de chiffrement gardent « Missive » : les renommer ferait perdre la session ou les
+mises à jour des installations existantes.
+
 Tout est généré dans `target/packaging/` (ignoré par Git).
 
 ## Prérequis
@@ -72,10 +77,7 @@ jamais un raccourci absent : un raccourci supprimé, quelle qu'en soit la cause,
 (journal : `%LOCALAPPDATA%\velopack\velopack_Missive.log`, lignes `Will update all current
 shortcuts`).
 
-Au démarrage d'une version installée, Missive vérifie donc le raccourci du menu Démarrer : absent,
-il est recréé (cible `%LOCALAPPDATA%\Missive\Missive.exe`, AppUserModelID `Missive.Desktop`) ;
-présent et pointant vers l'appli mais sans le bon AppUserModelID, celui-ci est rétabli. Le
-raccourci du Bureau n'est jamais recréé, pour respecter une suppression volontaire.
+Une version installée ne recrée donc pas non plus un raccourci supprimé.
 
 ## Notifications
 

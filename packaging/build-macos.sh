@@ -52,9 +52,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Missive</string>
+  <string>Pinson</string>
   <key>CFBundleDisplayName</key>
-  <string>Missive</string>
+  <string>Pinson</string>
   <key>CFBundleIdentifier</key>
   <string>app.missive.desktop</string>
   <key>CFBundleExecutable</key>
@@ -102,8 +102,8 @@ PACK=(pack
   --packVersion "$VERSION"
   --packDir "$APP"
   --mainExe missive
-  --packTitle Missive
-  --packAuthors "Missive contributors"
+  --packTitle Pinson
+  --packAuthors "Pinson contributors"
   --channel osx
   --outputDir "$RELEASES")
 if [ -n "${MISSIVE_SIGN_IDENTITY:-}" ]; then

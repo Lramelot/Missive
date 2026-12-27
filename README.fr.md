@@ -1,4 +1,4 @@
-# Missive
+# Pinson
 
 [English](README.md) · [Journal des modifications](CHANGELOG.fr.md)
 
@@ -9,14 +9,14 @@ basé sur [mautrix-meta](https://github.com/mautrix/meta).
 L'interface existe en français et en anglais : elle suit la langue du système, et se change dans
 les Paramètres.
 
-![Missive, thème clair](docs/images/clair.png)
+![Pinson, thème clair](docs/images/clair.png)
 
-> **Avertissement.** Missive n'est ni affilié à Meta ni approuvé par Meta. Utiliser un client non
+> **Avertissement.** Pinson n'est ni affilié à Meta ni approuvé par Meta. Utiliser un client non
 > officiel est contraire aux conditions d'utilisation de Meta et peut entraîner une vérification ou
-> une suspension du compte. Vous l'utilisez à vos risques. Missive ne collecte rien : tout reste sur
+> une suspension du compte. Vous l'utilisez à vos risques. Pinson ne collecte rien : tout reste sur
 > votre machine, et rien n'est envoyé ailleurs qu'aux serveurs de Meta.
 
-## Ce que fait Missive
+## Ce que fait Pinson
 
 - **Toutes vos conversations**, y compris les discussions chiffrées de bout en bout (restauration de
   l'historique avec votre code PIN Messenger).
@@ -38,15 +38,16 @@ les Paramètres.
   et la zone de notification, fenêtre détachable, démarrage avec Windows, mises à jour
   automatiques, thèmes clair et sombre, taille du texte réglable.
 
-![Missive, thème sombre](docs/images/sombre.png)
+![Pinson, thème sombre](docs/images/sombre.png)
 
 ## Installer
 
-Téléchargez `Missive-win-Setup.exe` dans les [Releases](../../releases) et lancez-le. Missive
+Téléchargez `Missive-win-Setup.exe` dans les [Releases](../../releases) et lancez-le (l'app
+s'appelait Missive jusqu'à la version 0.3.5 ; son installeur et ses dossiers de données gardent ce nom). Pinson
 s'installe pour votre compte Windows uniquement (pas de droits administrateur) et se met à jour tout
 seul. Les nouveautés de chaque version sont dans le [journal des modifications](CHANGELOG.fr.md).
 
-Au premier lancement, connectez-vous à Messenger dans la fenêtre de connexion intégrée. Missive ne
+Au premier lancement, connectez-vous à Messenger dans la fenêtre de connexion intégrée. Pinson ne
 voit jamais votre mot de passe : il garde seulement les cookies de session, chiffrés sur votre
 disque avec la protection de données de Windows (DPAPI).
 
@@ -57,7 +58,7 @@ disque avec la protection de données de Windows (DPAPI).
   téléchargés ne le sont pas ; ils restent protégés par les droits de votre compte Windows.
 - Les médias téléchargés, miniatures et photos de profil sont gardés dans un cache local
   (`%LOCALAPPDATA%\Missive\cache`), hors du profil itinérant : ils ne sont pas recopiés sur les
-  autres ordinateurs d'un compte de domaine. Missive les y déplace depuis
+  autres ordinateurs d'un compte de domaine. Pinson les y déplace depuis
   `%APPDATA%\Missive\bridge` au premier démarrage de cette version.
 - Les journaux techniques (`%LOCALAPPDATA%\Missive\logs`) ne contiennent ni texte de message, ni
   noms, ni cookies. « Paramètres → Copier le diagnostic » vous permet de les partager pour signaler

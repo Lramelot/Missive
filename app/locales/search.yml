@@ -299,8 +299,8 @@ thread_dialogs:
       en: "Unarchive"
       fr: "Désarchiver"
     archive:
-      en: "Archive in Missive"
-      fr: "Archiver dans Missive"
+      en: "Archive in Pinson"
+      fr: "Archiver dans Pinson"
     add_to_folder:
       en: "Add to folder"
       fr: "Ajouter au dossier"

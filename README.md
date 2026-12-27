@@ -1,4 +1,4 @@
-# Missive
+# Pinson
 
 [Français](README.fr.md) · [Changelog](CHANGELOG.md)
 
@@ -9,14 +9,14 @@ based on [mautrix-meta](https://github.com/mautrix/meta).
 The interface is available in English and French: it follows your system language, and you can
 change it in Settings.
 
-![Missive, light theme](docs/images/clair.png)
+![Pinson, light theme](docs/images/clair.png)
 
-> **Disclaimer.** Missive is neither affiliated with nor endorsed by Meta. Using an unofficial
+> **Disclaimer.** Pinson is neither affiliated with nor endorsed by Meta. Using an unofficial
 > client goes against Meta's terms of service and may lead to an account check or suspension. Use
-> it at your own risk. Missive collects nothing: everything stays on your machine, and nothing is
+> it at your own risk. Pinson collects nothing: everything stays on your machine, and nothing is
 > sent anywhere other than Meta's servers.
 
-## What Missive does
+## What Pinson does
 
 - **All your conversations**, including end-to-end encrypted chats (history restored with your
   Messenger PIN).
@@ -38,15 +38,16 @@ change it in Settings.
   notification area, detachable window, launch at startup, automatic updates, light and dark
   themes, adjustable text size.
 
-![Missive, dark theme](docs/images/sombre.png)
+![Pinson, dark theme](docs/images/sombre.png)
 
 ## Install
 
-Download `Missive-win-Setup.exe` from the [Releases](../../releases) and run it. Missive installs
+Download `Missive-win-Setup.exe` from the [Releases](../../releases) and run it (the app
+was called Missive until version 0.3.5, and its installer and data folders keep that name). Pinson installs
 for your Windows account only (no administrator rights) and updates itself. What changed in each
 version is in the [changelog](CHANGELOG.md).
 
-On first launch, sign in to Messenger in the built-in login window. Missive never sees your
+On first launch, sign in to Messenger in the built-in login window. Pinson never sees your
 password: it only keeps the session cookies, encrypted on your disk with Windows data protection
 (DPAPI).
 
@@ -57,7 +58,7 @@ password: it only keeps the session cookies, encrypted on your disk with Windows
   account permissions.
 - Downloaded media, thumbnails and profile pictures are kept in a local cache
   (`%LOCALAPPDATA%\Missive\cache`), outside the roaming profile, so they are not copied to other
-  computers of a domain account. Missive moves them there from `%APPDATA%\Missive\bridge` on the
+  computers of a domain account. Pinson moves them there from `%APPDATA%\Missive\bridge` on the
   first start of this version.
 - Technical logs (`%LOCALAPPDATA%\Missive\logs`) contain no message text, names or cookies.
   "Settings → Copy diagnostics" lets you share them to report a bug.

@@ -7,6 +7,11 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+### Changed
+
+- Missive is now called Pinson, with a new logo. Your session, settings and messages are kept. An icon
+  pinned to the taskbar keeps the old name until you pin it again.
+
 ## [0.3.5] - 2026-12-27
 
 ### Added
