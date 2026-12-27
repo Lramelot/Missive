@@ -7,6 +7,8 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-27
+
 ### Added
 
 - A notification reports the messages received while the computer was asleep or offline. Beyond three
@@ -168,7 +170,8 @@ First public release.
   scrolls.
 - Opening the detached window no longer crashes the app.
 
-[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/Lramelot/Missive/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2

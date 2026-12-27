@@ -8,6 +8,8 @@ Les changements notables de Missive sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+## [0.3.5] - 2026-12-27
+
 ### Ajouté
 
 - Une notification signale les messages reçus pendant une mise en veille ou une coupure. Au-delà de
@@ -180,7 +182,8 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.4...HEAD
+[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/Lramelot/Missive/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2
