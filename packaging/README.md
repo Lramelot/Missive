@@ -35,7 +35,8 @@ macOS :
 Compile les deux architectures, fusionne avec `lipo`, assemble `Missive.app` (identifiant
 `app.missive.desktop`, bridge dans `Contents/MacOS/`), signe en ad hoc, puis lance `vpk pack` (canal
 `osx`) vers `target/packaging/macos/releases`. Une icône `packaging/missive.icns` ou
-`packaging/missive.ico` est utilisée si elle existe.
+`packaging/missive.ico` est utilisée si elle existe. Le script accepte une étape seule : `arm64` ou
+`x86_64` compile une architecture, `package` assemble et empaquette les binaires déjà compilés.
 
 Pour produire des deltas en local, définir `MISSIVE_UPDATE_REPO=owner/nom` (et `GITHUB_TOKEN` si le
 dépôt est privé) : la dernière release est téléchargée avant `vpk pack`.
@@ -45,10 +46,15 @@ dépôt est privé) : la dernière release est téléchargée avant `vpk pack`.
 1. Mettre à jour la version dans `Cargo.toml`, puis pousser un tag `vX.Y.Z` identique.
 2. `.github/workflows/release.yml` compile avec `MISSIVE_UPDATE_URL` (l'adresse du dépôt GitHub, lue
    par l'appli), télécharge la release précédente pour calculer les deltas, lance `vpk pack`, puis
-   `vpk upload github --publish --merge`. Le job macOS passe après le job Windows et fusionne ses
-   fichiers dans la même release.
+   `vpk upload github --publish --merge`. Windows et les deux architectures macOS sont compilés en
+   parallèle ; le job `macos` assemble le paquet après le job Windows et fusionne ses fichiers dans la
+   même release.
 3. L'appli interroge la release GitHub, télécharge le delta en arrière-plan, et l'applique au
    redémarrage.
+
+GitHub ne partage pas le cache d'un tag avec le suivant. Le même workflow compile donc aussi sans
+publier sur `main` (quand les dépendances ou la version changent) et tous les cinq jours, pour garder
+un cache que les tags peuvent lire. Lancé à la main sans tag, il compile sans publier.
 
 Canaux : `win` pour Windows, `osx` pour macOS. Chaque canal a son propre flux (`releases.<canal>.json`).
 La première release n'a pas de release précédente : l'échec du téléchargement est ignoré.

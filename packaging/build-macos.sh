@@ -13,17 +13,29 @@ if [ -z "$VERSION" ]; then
 fi
 echo "Version : $VERSION"
 
-rm -rf "$OUT"
-mkdir -p "$OUT/arm64" "$OUT/x86_64" "$OUT/universal" "$RELEASES"
-
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
+STEP="${1:-all}"
 
 for pair in "arm64:aarch64-apple-darwin:arm64" "x86_64:x86_64-apple-darwin:amd64"; do
   IFS=: read -r dir triple goarch <<<"$pair"
+  if [ "$STEP" != all ] && [ "$STEP" != "$dir" ]; then
+    continue
+  fi
+  rm -rf "${OUT:?}/$dir"
+  mkdir -p "$OUT/$dir"
+  rustup target add "$triple"
   (cd "$ROOT/bridge" && CGO_ENABLED=0 GOOS=darwin GOARCH="$goarch" go build -ldflags "-X main.bridgeVersion=$VERSION" -o "$OUT/$dir/missive-bridge" .)
   (cd "$ROOT" && cargo build --release --package missive --target "$triple")
   cp "$ROOT/target/$triple/release/missive" "$OUT/$dir/missive"
 done
+
+case "$STEP" in
+  arm64 | x86_64) exit 0 ;;
+  all | package) ;;
+  *) echo "Étape inconnue : $STEP (arm64, x86_64 ou package)" >&2; exit 1 ;;
+esac
+
+rm -rf "$OUT/universal" "$OUT/Missive.app"
+mkdir -p "$OUT/universal" "$RELEASES"
 
 lipo -create -output "$OUT/universal/missive" "$OUT/arm64/missive" "$OUT/x86_64/missive"
 lipo -create -output "$OUT/universal/missive-bridge" "$OUT/arm64/missive-bridge" "$OUT/x86_64/missive-bridge"
