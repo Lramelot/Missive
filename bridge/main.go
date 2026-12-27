@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	stdlog "log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -69,6 +72,7 @@ func run() int {
 	if *demo {
 		backend = NewDemoBackend(absDir, absCache, out, log.With().Str("component", "demo").Logger())
 	} else {
+		applyConnectionLimits()
 		backend, err = NewMetaBackend(absDir, absCache, out, log.With().Str("component", "meta").Logger())
 		if err != nil {
 			log.Err(err).Msg("Failed to initialize backend")
@@ -78,9 +82,20 @@ func run() int {
 	log.Info().Str("data_dir", absDir).Str("cache_dir", absCache).Bool("demo", *demo).Msg("Bridge started")
 
 	dispatcher := NewDispatcher(backend, out, log.With().Str("component", "dispatcher").Logger())
-	dispatcher.Run(os.Stdin)
-	log.Info().Msg("Stdin closed, shutting down")
-	dispatcher.Shutdown(10 * time.Second)
+	stopped, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	stdinClosed := make(chan struct{})
+	go func() {
+		defer close(stdinClosed)
+		dispatcher.Run(os.Stdin)
+	}()
+	select {
+	case <-stdinClosed:
+		log.Info().Msg("Stdin closed, shutting down")
+	case <-stopped.Done():
+		log.Info().Msg("Signal received, shutting down")
+	}
+	dispatcher.Shutdown(shutdownWait)
 	log.Info().Msg("Bridge stopped")
 	return 0
 }

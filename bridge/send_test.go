@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
@@ -98,4 +101,42 @@ func TestClientIDOnLSEcho(t *testing.T) {
 			t.Fatal("empty client_id must be omitted")
 		}
 	}
+}
+
+func TestLateEchoOfAnUncertainSendKeepsItsClientID(t *testing.T) {
+	b, buf, _ := recordingBackend(t)
+	var otid string
+	fail := errors.New("connection lost")
+	b.taskFn = func(ctx context.Context, tasks ...socket.Task) (*table.LSTable, error) {
+		otid = strconv.FormatInt(tasks[0].(*socket.SendMessageTask).Otid, 10)
+		if fail != nil {
+			return nil, fail
+		}
+		return &table.LSTable{LSMarkOptimisticMessageFailed: []*table.LSMarkOptimisticMessageFailed{{Message: "refused"}}}, nil
+	}
+	if _, err := b.Send(context.Background(), "5", "salut", "", "tmp-1", nil); !isUncertain(err) {
+		t.Fatalf("a lost answer must be uncertain, got %v", err)
+	}
+	b.lsCatchingUp.Store(true)
+	b.handleTable(&table.LSTable{LSInsertMessage: []*table.LSInsertMessage{
+		{ThreadKey: 5, MessageId: "mid.$late", TimestampMs: time.Now().UnixMilli(), SenderId: 999, OfflineThreadingId: otid, Text: "salut"},
+	}}, modeLive)
+	if all := backfilledEvents(t, buf); len(all) != 1 || all[0].Messages[0].ClientID != "tmp-1" || all[0].Missed {
+		t.Fatalf("the late echo must carry its client_id: %+v", all)
+	}
+	fail = nil
+	if _, err := b.Send(context.Background(), "5", "salut", "", "tmp-2", nil); err == nil || isUncertain(err) {
+		t.Fatalf("a rejection must be definite, got %v", err)
+	}
+	if _, kept := b.pendingClientIDs.Load(otid); kept {
+		t.Fatal("a rejected send has no echo to wait for")
+	}
+	window := lateEchoWindow
+	defer func() { lateEchoWindow = window }()
+	if window != time.Hour {
+		t.Fatalf("a late echo is awaited for one hour, got %v", window)
+	}
+	lateEchoWindow, fail = time.Millisecond, errors.New("connection lost")
+	b.Send(context.Background(), "5", "salut", "", "tmp-3", nil)
+	waitFor(t, 5*time.Second, func() bool { _, kept := b.pendingClientIDs.Load(otid); return !kept })
 }

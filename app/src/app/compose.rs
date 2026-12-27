@@ -914,7 +914,7 @@ impl MissiveApp {
     fn insert_local_message(&mut self, message: Message, cx: &mut Context<Self>) {
         let thread_id = message.thread_id.clone();
         if let Some(thread) = self.threads.iter_mut().find(|t| t.id == thread_id) {
-            thread.snippet = super::preview(&message);
+            super::set_snippet(thread, &message);
             thread.last_activity_ms = thread.last_activity_ms.max(message.timestamp_ms);
         }
         self.sort_threads();
@@ -1106,14 +1106,23 @@ impl MissiveApp {
                         .or_insert(Media::Ready(path));
                 }
         }
+        self.remeasure_last_outgoing(&echo.thread_id, cx);
         let Some(list) = self.messages.get_mut(&echo.thread_id) else {
             return false;
         };
-        list[index] = echo.clone();
+        let position = super::message_store::place_echo(list, index, echo.clone());
         if is_selected {
             self.scroller.update(cx, |scroller, cx| {
-                scroller.remeasure_items(index..index + 1, cx)
+                if position == index {
+                    scroller.remeasure_items(index..index + 1, cx);
+                } else {
+                    scroller.splice(index..index + 1, 0, cx);
+                    scroller.splice(position..position, 1, cx);
+                }
             });
+        }
+        if position != index {
+            self.remeasure_last_outgoing(&echo.thread_id, cx);
         }
         true
     }

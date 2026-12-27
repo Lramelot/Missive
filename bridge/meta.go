@@ -22,6 +22,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
 const (
@@ -31,7 +32,9 @@ const (
 	cacheFile   = "cache.json"
 	waDBFile    = "whatsmeow.db"
 
-	maxConnectBackoff   = 5 * time.Minute
+	maxConnectBackoff   = time.Minute
+	versionErrorBackoff = 5 * time.Minute
+	persistDelay        = 1500 * time.Millisecond
 	historyFetchTimeout = 12 * time.Second
 	sendWaitTimeout     = 15 * time.Second
 	pendingTableMaxAge  = 5 * time.Minute
@@ -77,6 +80,11 @@ type MetaBackend struct {
 	readySent    bool
 	reconnecting bool
 	lastFullReco time.Time
+	fullRecos    int
+	lastWake     time.Time
+	skipRetry    context.CancelFunc
+	lsUpMS       int64
+	lsRetryUntil time.Time
 
 	e2eeMu      sync.Mutex
 	e2ee        *whatsmeow.Client
@@ -84,6 +92,8 @@ type MetaBackend struct {
 	waContainer *sqlstore.Container
 	e2eeRetries atomic.Int32
 	e2eeResets  atomic.Int32
+	e2eeUpMS    atomic.Int64
+	e2eeRetryID atomic.Int64
 
 	e2eeLogoutRetried atomic.Bool
 	active            atomic.Bool
@@ -91,9 +101,12 @@ type MetaBackend struct {
 
 	stateMu       sync.Mutex
 	lastStateSave time.Time
+	droppedClient *messagix.Client
 
 	fetchMu      sync.Mutex
-	fetchWaiters map[string][]chan struct{}
+	fetchWaiters map[string][]chan pageResult
+	historyTurns sync.Map
+	historyDue   sync.Map
 
 	contactsRequested sync.Map
 	mediaLocksMu      sync.Mutex
@@ -101,9 +114,14 @@ type MetaBackend struct {
 	backfills         sync.Map
 	backfillSem       chan struct{}
 	olderPageFn       func(ctx context.Context, rec threadRec, beforeMS int64, count int) bool
-	latestPageFn      func(ctx context.Context, rec threadRec) bool
-	pageBeforeFn      func(ctx context.Context, rec threadRec, ref Message) bool
+	latestPageFn      func(ctx context.Context, rec threadRec) pageResult
+	pageBeforeFn      func(ctx context.Context, rec threadRec, ref Message) pageResult
 	catchUps          sync.Map
+	gapCursors        sync.Map
+	opened            sync.Map
+	archivedLive      sync.Map
+	pending           pendingChanges
+	undecryptable     undecryptableJobs
 	waThumbFn         func(ctx context.Context, ref waThumbRef) ([]byte, error)
 	appStateFn        func(task *socket.ReportAppStateTask)
 	taskFn            func(ctx context.Context, tasks ...socket.Task) (*table.LSTable, error)
@@ -111,7 +129,17 @@ type MetaBackend struct {
 	waReadFn          func(ctx context.Context, chat, sender waTypes.JID, ids []waTypes.MessageID) error
 	readSent          sync.Map
 	readSentCount     atomic.Int64
+	replayMu          sync.Mutex
+	missed            sync.Map
+	seenMS            atomic.Int64
+	threadListFn      func(ctx context.Context, client *messagix.Client) error
+	threadListAsked   atomic.Bool
+	threadListMS      atomic.Int64
 	connectFn         func(ctx context.Context) error
+	loadPageFn        func(ctx context.Context, client *messagix.Client) (types.UserInfo, *table.LSTable, error)
+	waConnectFn       func(cli *whatsmeow.Client) error
+	watchEvery        time.Duration
+	refreshFn         func(ctx context.Context, client *messagix.Client) bool
 	sleepFn           func(ctx context.Context, d time.Duration) bool
 	afterSendMu       sync.Mutex
 	afterSendTail     map[string]chan struct{}
@@ -128,19 +156,25 @@ type MetaBackend struct {
 	closed        atomic.Bool
 	sessionMu     sync.RWMutex
 	syncing       atomic.Bool
-	cachedState   atomic.Bool
 	lsCatchingUp  atomic.Bool
 	lastHeavySync atomic.Int64
+	heavyRetryMS  atomic.Int64
 	presenceLS    atomic.Int64
 	presenceE2EE  atomic.Int64
 
+	syncMu           sync.Mutex
+	syncPending      bool
+	syncPendingFirst bool
+
 	historyMu      sync.Mutex
+	restoring      atomic.Bool
 	historyBackup  *securehistory.Backup
 	historyFactory func(*messagix.Client) historyService
 	identityFn     func(context.Context) (*keys.KeyPair, error)
 
-	stopSaver context.CancelFunc
-	saverDone chan struct{}
+	stopSaver   context.CancelFunc
+	saverDone   chan struct{}
+	persistWake chan struct{}
 }
 
 func NewMetaBackend(dataDir, cacheDir string, out Emitter, log zerolog.Logger) (*MetaBackend, error) {
@@ -152,10 +186,12 @@ func NewMetaBackend(dataDir, cacheDir string, out Emitter, log zerolog.Logger) (
 		cacheDir:     cacheDir,
 		log:          log,
 		store:        NewStore(),
-		fetchWaiters: make(map[string][]chan struct{}),
+		fetchWaiters: make(map[string][]chan pageResult),
 		saverDone:    make(chan struct{}),
+		persistWake:  make(chan struct{}, 1),
 		backfillSem:  make(chan struct{}, maxConcurrentBackfills),
 		mediaLocks:   make(map[string]*mediaLock),
+		watchEvery:   watchInterval,
 	}
 	b.rootCtx, b.rootCancel = context.WithCancel(context.Background())
 	b.ordering = newOrderingEmitter(out, b.store)
@@ -166,21 +202,21 @@ func NewMetaBackend(dataDir, cacheDir string, out Emitter, log zerolog.Logger) (
 	if err := b.loadSession(); err != nil {
 		return nil, err
 	}
-	if b.cookies != nil {
+	if b.sess != nil {
 		if err := b.store.Load(b.path(cacheFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			b.log.Warn().Err(err).Msg("Failed to load message cache, starting empty")
 		}
-		if b.sess != nil && b.store.SelfID() != "" && b.store.SelfID() != b.sess.User.ID {
+		if b.store.SelfID() != "" && b.store.SelfID() != b.sess.User.ID {
 			b.store.Clear()
 		}
-		if b.sess != nil {
-			b.store.SetSelfID(b.sess.User.ID)
-			b.store.SetSelfName(b.sess.User.Name)
-		}
+		b.store.SetSelfID(b.sess.User.ID)
+		b.store.SetSelfName(b.sess.User.Name)
 		if cacheDir != dataDir {
 			b.store.RebaseMediaPaths(filepath.Join(dataDir, mediaDirName), filepath.Join(cacheDir, mediaDirName))
 		}
+		b.freezeGapFloors()
 	}
+	b.markSeen()
 	ctx, cancel := context.WithCancel(context.Background())
 	b.stopSaver = cancel
 	goSafe(b.log, "saver", func() { b.saverLoop(ctx) })
@@ -230,7 +266,15 @@ func (b *MetaBackend) requireLogin() error {
 	return nil
 }
 
+func (b *MetaBackend) Flush() {
+	if client := b.currentClient(); client != nil {
+		b.saveState(client, true)
+	}
+	b.persist()
+}
+
 func (b *MetaBackend) Close() {
+	b.Flush()
 	b.mu.Lock()
 	loggedIn := b.cookies != nil
 	b.mu.Unlock()

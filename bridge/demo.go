@@ -492,6 +492,12 @@ func (d *DemoBackend) Connect(ctx context.Context) error {
 	return nil
 }
 
+func (d *DemoBackend) Wake(ctx context.Context) error {
+	return nil
+}
+
+func (d *DemoBackend) Flush() {}
+
 func (d *DemoBackend) connectLoop(ctx context.Context) {
 	d.out.Emit(EventConnection, ConnectionEvent{State: StateConnecting})
 	if !sleepCtx(ctx, 400*time.Millisecond) {
@@ -502,6 +508,7 @@ func (d *DemoBackend) connectLoop(ctx context.Context) {
 	user := d.user
 	d.mu.Unlock()
 	d.out.Emit(EventConnection, ConnectionEvent{State: StateConnected})
+	d.out.Emit(EventE2EEConnection, E2EEConnectionEvent{State: StateConnected})
 	d.out.Emit(EventThreads, ThreadsEvent{Threads: d.store.ListThreads(0)})
 	d.out.Emit(EventReady, ReadyEvent{User: user})
 	now := time.Now().UnixMilli()

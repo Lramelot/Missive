@@ -99,24 +99,45 @@ func (b *MetaBackend) saverLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			b.persist()
+		case <-b.persistWake:
+			b.sleep(ctx, persistDelay)
+			select {
+			case <-b.persistWake:
+			default:
+			}
+			b.persist()
 		}
 	}
 }
 
-func (b *MetaBackend) persist() {
+func (b *MetaBackend) persistSoon() {
+	select {
+	case b.persistWake <- struct{}{}:
+	default:
+	}
+}
+
+func (b *MetaBackend) persist() error {
 	b.sessionMu.RLock()
 	defer b.sessionMu.RUnlock()
+	_, err := b.persistHeld()
+	return err
+}
+
+func (b *MetaBackend) persistHeld() (loggedIn bool, err error) {
 	b.mu.Lock()
-	loggedIn := b.cookies != nil
+	loggedIn = b.cookies != nil
 	if loggedIn {
 		b.writeSessionLocked(true)
 	}
 	b.mu.Unlock()
-	if loggedIn {
-		if err := b.store.Save(b.path(cacheFile)); err != nil {
-			b.log.Err(err).Msg("Failed to save message cache")
-		}
+	if !loggedIn {
+		return false, nil
 	}
+	if err = b.store.Save(b.path(cacheFile)); err != nil {
+		b.log.Err(err).Msg("Failed to save message cache")
+	}
+	return true, err
 }
 
 func (b *MetaBackend) generation() uint64 {
@@ -133,9 +154,20 @@ func (b *MetaBackend) resetAccountState() {
 	b.e2eeResets.Store(0)
 	b.e2eeLogoutRetried.Store(false)
 	b.lastHeavySync.Store(0)
+	b.heavyRetryMS.Store(0)
 	b.presenceLS.Store(0)
 	b.presenceE2EE.Store(0)
 	b.clearReadSent()
+	b.catchUps.Clear()
+	b.gapCursors.Clear()
+	b.opened.Clear()
+	b.archivedLive.Clear()
+	b.missed.Clear()
+	b.historyDue.Clear()
+	b.pendingClientIDs.Clear()
+	b.threadListMS.Store(0)
+	b.pending.clear()
+	b.forgetFullReconnects()
 	b.mu.Lock()
 	b.historyBackup = nil
 	b.mu.Unlock()
@@ -209,7 +241,7 @@ func (b *MetaBackend) Login(ctx context.Context, raw map[string]string) (User, e
 	}
 
 	client := messagix.NewClient(c, b.log.With().Str("component", "messagix").Logger(), b.messagixConfig())
-	info, tbl, err := client.LoadMessagesPage(ctx)
+	info, tbl, err := b.loadPage(ctx, client)
 	if err != nil {
 		b.log.Err(err).Msg("Login failed")
 		return User{}, classifyLoginError(err)
@@ -262,6 +294,9 @@ func (b *MetaBackend) Login(ctx context.Context, raw map[string]string) (User, e
 
 	b.store.SetSelfID(user.ID)
 	b.store.SetSelfName(user.Name)
+	b.forgetFullReconnects()
+	b.freezeGapFloors()
+	b.markSeen()
 	b.handleTable(tbl, modeHistory)
 	b.persist()
 	b.log.Info().Msg("Logged in")
@@ -309,6 +344,7 @@ func (b *MetaBackend) Logout(ctx context.Context) error {
 func (b *MetaBackend) invalidateSession() {
 	b.endLife(true)
 	b.teardown(false)
+	b.persist()
 	b.mu.Lock()
 	b.cookies = nil
 	b.pendingTable = nil
@@ -376,7 +412,7 @@ func (b *MetaBackend) currentUser() User {
 func (b *MetaBackend) saveState(client *messagix.Client, force bool) {
 	b.stateMu.Lock()
 	defer b.stateMu.Unlock()
-	if !force && time.Since(b.lastStateSave) < stateSaveInterval {
+	if client == b.droppedClient || !force && time.Since(b.lastStateSave) < stateSaveInterval {
 		return
 	}
 	state, err := client.DumpState()
@@ -385,6 +421,11 @@ func (b *MetaBackend) saveState(client *messagix.Client, force bool) {
 		return
 	}
 	if state == nil {
+		return
+	}
+	b.sessionMu.RLock()
+	defer b.sessionMu.RUnlock()
+	if loggedIn, err := b.persistHeld(); err != nil || !loggedIn {
 		return
 	}
 	if err = writeSecretFile(b.path(stateFile), state); err != nil {

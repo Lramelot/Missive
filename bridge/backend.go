@@ -7,9 +7,11 @@ type Backend interface {
 	Login(ctx context.Context, cookies map[string]string) (User, error)
 	Logout(ctx context.Context) error
 	Connect(ctx context.Context) error
+	Wake(ctx context.Context) error
 	SetActive(ctx context.Context, active bool) error
 	HistoryStatus(ctx context.Context) (HistoryStatusResult, error)
 	RestoreHistory(ctx context.Context, pin string) error
+	Flush()
 	Close()
 
 	Threads(ctx context.Context, limit int) ([]Thread, error)

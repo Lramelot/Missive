@@ -78,7 +78,7 @@ impl MissiveApp {
                                 desktop::show_window(window);
                                 cx.notify();
                             }
-                            TrayAction::Quit => cx.quit(),
+                            TrayAction::Quit => cx.defer(desktop::quit),
                         }
                     }
                     if !this.media_queue.borrow().is_empty() {
@@ -208,9 +208,12 @@ impl MissiveApp {
         let Some(UpdateState::Ready { info, .. }) = self.update.clone() else {
             return;
         };
-        if let Err(err) = updates::apply_and_restart(&info) {
-            self.set_error(err.context(t!("system.error.update_failed").into_owned()));
-            cx.notify();
+        match updates::restart_after_exit(&info) {
+            Ok(()) => cx.defer(desktop::quit),
+            Err(err) => {
+                self.set_error(err.context(t!("system.error.update_failed").into_owned()));
+                cx.notify();
+            }
         }
     }
 
@@ -289,6 +292,10 @@ impl MissiveApp {
         cx: &mut Context<Self>,
     ) -> Option<String> {
         match action {
+            ToastAction::Show => {
+                desktop::show_window(window);
+                None
+            }
             ToastAction::Open(thread_id) => Some(thread_id),
             ToastAction::Read(thread_id) => {
                 if matches!(self.screen, Screen::Main)

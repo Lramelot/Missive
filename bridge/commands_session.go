@@ -41,6 +41,13 @@ func cmdConnect(ctx context.Context, d *Dispatcher, raw json.RawMessage) (any, e
 	return Empty{}, d.backend.Connect(ctx)
 }
 
+func cmdWake(ctx context.Context, d *Dispatcher, raw json.RawMessage) (any, error) {
+	if err := noParams(raw); err != nil {
+		return nil, err
+	}
+	return Empty{}, d.backend.Wake(ctx)
+}
+
 func cmdSetActive(ctx context.Context, d *Dispatcher, raw json.RawMessage) (any, error) {
 	p, err := decode[struct {
 		Active *bool `json:"active"`

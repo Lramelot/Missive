@@ -18,6 +18,8 @@ const (
 	maxReadReceiptIDs = 100
 	maxReadSentIDs    = 5000
 	afterSendReadWait = 5 * time.Second
+	replayReadsWait   = time.Minute
+	replayReadDelay   = 500 * time.Millisecond
 )
 
 type noSendReadMark struct{}
@@ -78,7 +80,7 @@ func waReadTimestamp(ms int64) int64 {
 	return ms
 }
 
-func (b *MetaBackend) planE2EERead(rec threadRec) e2eeReadPlan {
+func (b *MetaBackend) planE2EERead(rec threadRec, upToMS int64) e2eeReadPlan {
 	var plan e2eeReadPlan
 	key, _ := strconv.ParseInt(rec.ID, 10, 64)
 	fbKey, mapped := b.store.HybridFBKey(key)
@@ -88,6 +90,9 @@ func (b *MetaBackend) planE2EERead(rec threadRec) e2eeReadPlan {
 	marks := make(map[int64]int64)
 	var candidates []Message
 	for _, msg := range b.store.ThreadMessages(rec.ID) {
+		if msg.TimestampMS > upToMS {
+			break
+		}
 		plan.readUpTo = max(plan.readUpTo, msg.TimestampMS)
 		if isLSMessageID(msg.ID) {
 			threadKey := key
@@ -98,7 +103,7 @@ func (b *MetaBackend) planE2EERead(rec threadRec) e2eeReadPlan {
 			continue
 		}
 		if mapped {
-			marks[fbKey] = max(marks[fbKey], waReadTimestamp(msg.TimestampMS))
+			marks[fbKey] = max(marks[fbKey], waMessageReadMark(msg))
 		}
 		if msg.IsOutgoing || msg.TimestampMS <= rec.MetaReadMS {
 			continue
@@ -160,8 +165,60 @@ func (b *MetaBackend) sendWAReadReceipt(ctx context.Context, chat, sender types.
 	return cli.MarkRead(ctx, ids, time.Now(), chat, sender)
 }
 
-func (b *MetaBackend) markReadE2EE(ctx context.Context, rec threadRec) error {
-	plan := b.planE2EERead(rec)
+func (b *MetaBackend) readPending(threadID string) bool {
+	rec, ok := b.store.Thread(threadID)
+	return ok && rec.PendingReadMS > 0
+}
+
+func (b *MetaBackend) keepPendingRead(rec threadRec, upToMS int64) {
+	b.store.UpdateExistingThread(rec.ID, func(r *threadRec) {
+		if r.PendingReadMS == 0 {
+			r.PendingMetaMS = rec.MetaReadMS
+		}
+		r.PendingMetaMS = min(r.PendingMetaMS, rec.MetaReadMS)
+		r.PendingReadMS = max(r.PendingReadMS, upToMS)
+	})
+	b.persistSoon()
+}
+
+func (b *MetaBackend) clearPendingRead(threadID string, upToMS int64) {
+	b.store.UpdateExistingThread(threadID, func(r *threadRec) {
+		if r.PendingReadMS <= upToMS {
+			r.PendingReadMS, r.PendingMetaMS = 0, 0
+		}
+	})
+	b.persistSoon()
+}
+
+func (b *MetaBackend) replayReads() {
+	b.replayMu.Lock()
+	defer b.replayMu.Unlock()
+	gen := b.generation()
+	replayed := false
+	for _, known := range b.e2eeThreads() {
+		rec, ok := b.store.Thread(known.ID)
+		if !ok || rec.PendingReadMS == 0 {
+			continue
+		}
+		if (replayed && !b.sleep(b.lifeCtx(), replayReadDelay)) || b.generation() != gen {
+			return
+		}
+		replayed = true
+		ctx, cancel := context.WithTimeout(b.lifeCtx(), replayReadsWait)
+		err := b.markReadE2EE(ctx, rec, rec.PendingReadMS)
+		cancel()
+		if err != nil {
+			b.log.Warn().Err(err).Str("thread_id", rec.ID).Msg("Failed to send a kept read mark")
+		}
+	}
+}
+
+func (b *MetaBackend) markReadE2EE(ctx context.Context, rec threadRec, upToMS int64) error {
+	pending := rec.PendingReadMS > 0
+	if pending {
+		rec.MetaReadMS = min(rec.MetaReadMS, rec.PendingMetaMS)
+	}
+	plan := b.planE2EERead(rec, upToMS)
 	chat := chatJIDFor(rec)
 	var errs []error
 	for _, batch := range plan.receipts {
@@ -172,6 +229,10 @@ func (b *MetaBackend) markReadE2EE(ctx context.Context, rec threadRec) error {
 		for _, id := range batch.ids {
 			b.markReadSent(id)
 		}
+	}
+	if len(errs) > 0 {
+		b.keepPendingRead(rec, upToMS)
+		return newError(CodeInternal, "failed to mark encrypted chat as read: %v", errors.Join(errs...))
 	}
 	marked := len(plan.tasks) > 0
 	for _, task := range plan.tasks {
@@ -190,7 +251,13 @@ func (b *MetaBackend) markReadE2EE(ctx context.Context, rec threadRec) error {
 		})
 	}
 	if len(errs) > 0 {
+		if pending {
+			b.keepPendingRead(rec, upToMS)
+		}
 		return newError(CodeInternal, "failed to mark encrypted chat as read: %v", errors.Join(errs...))
+	}
+	if pending {
+		b.clearPendingRead(rec.ID, upToMS)
 	}
 	return nil
 }
@@ -203,6 +270,7 @@ func (b *MetaBackend) markReadAfterSend(ctx context.Context, threadID string) {
 	if !ok || !rec.E2EE {
 		return
 	}
+	upToMS := max(rec.LastActivityMS, b.store.LatestTimestamp(threadID))
 	b.queueAfterSend(threadID, func() {
 		ctx, cancel := context.WithTimeout(b.lifeCtx(), afterSendReadWait)
 		defer cancel()
@@ -210,7 +278,7 @@ func (b *MetaBackend) markReadAfterSend(ctx context.Context, threadID string) {
 		if !ok {
 			return
 		}
-		if err := b.markReadE2EE(ctx, current); err != nil {
+		if err := b.markReadE2EE(ctx, current, upToMS); err != nil {
 			b.log.Warn().Err(err).Msg("Failed to mark the encrypted chat read after sending")
 		}
 	})

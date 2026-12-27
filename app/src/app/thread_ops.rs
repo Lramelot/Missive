@@ -1,4 +1,4 @@
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 use chrono::{Local, TimeZone as _};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Filter, MissiveApp, action_error, library::SearchState};
 use crate::{
-    model::{Participant, Thread, UserResult},
+    model::{Message, Participant, Thread, UserResult},
     settings::Folder,
 };
 
@@ -199,6 +199,27 @@ fn thread_label(thread: &Thread) -> String {
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+fn read_since(marked_ms: i64, last_read_ms: i64, messages: &[Message]) -> bool {
+    last_read_ms > marked_ms
+        || messages
+            .iter()
+            .rev()
+            .any(|message| message.is_outgoing && message.timestamp_ms > marked_ms)
+}
+
+fn date_marks(marked: &[String], times: &mut HashMap<String, i64>, now: i64) -> bool {
+    let before = times.len();
+    times.retain(|id, _| marked.contains(id));
+    let mut changed = times.len() != before;
+    for id in marked {
+        if !times.contains_key(id) {
+            times.insert(id.clone(), now);
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn mute_until_ms(hours: Option<i64>) -> i64 {
@@ -409,6 +430,11 @@ impl MissiveApp {
                 && self.settings.locally_unread.contains(id)
         });
         selected_unread
+            || self
+                .settings
+                .locally_unread_at
+                .iter()
+                .any(|(id, at)| self.read_elsewhere(id, *at))
             || self.settings.locally_archived.iter().any(|(id, at)| {
                 self.threads
                     .iter()
@@ -423,8 +449,18 @@ impl MissiveApp {
         );
         if let Some(selected) = self.selected.clone()
             && self.thread_ops.keep_unread.as_ref() != Some(&selected) {
-                self.settings.locally_unread.retain(|id| *id != selected);
+                self.forget_unread_mark(&selected);
             }
+        let read: Vec<String> = self
+            .settings
+            .locally_unread_at
+            .iter()
+            .filter(|(id, at)| self.read_elsewhere(id, **at))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for thread_id in read {
+            self.forget_unread_mark(&thread_id);
+        }
         let threads = &self.threads;
         self.settings.locally_archived.retain(|id, at| {
             !threads
@@ -438,6 +474,42 @@ impl MissiveApp {
         if before != after {
             self.mark_settings_dirty();
             cx.notify();
+        }
+    }
+
+    pub(crate) fn is_kept_unread(&self, thread_id: &str) -> bool {
+        self.thread_ops.keep_unread.as_deref() == Some(thread_id)
+    }
+
+    fn read_elsewhere(&self, thread_id: &str, marked_ms: i64) -> bool {
+        let last_read_ms = self.thread_by_id(thread_id).map_or(0, |t| t.last_read_ms);
+        let messages = self.messages.get(thread_id).map(Vec::as_slice);
+        read_since(marked_ms, last_read_ms, messages.unwrap_or_default())
+    }
+
+    fn forget_unread_mark(&mut self, thread_id: &str) {
+        self.settings.locally_unread.retain(|id| id != thread_id);
+        self.settings.locally_unread_at.remove(thread_id);
+        if self.is_kept_unread(thread_id) {
+            self.thread_ops.keep_unread = None;
+        }
+    }
+
+    pub(crate) fn date_unread_marks(&mut self) {
+        if date_marks(
+            &self.settings.locally_unread,
+            &mut self.settings.locally_unread_at,
+            now_ms(),
+        ) {
+            self.mark_settings_dirty();
+        }
+    }
+
+    pub(crate) fn on_answered(&mut self, thread_id: &str, timestamp_ms: i64) {
+        let marked = self.settings.locally_unread_at.get(thread_id);
+        if marked.is_some_and(|at| timestamp_ms > *at) {
+            self.forget_unread_mark(thread_id);
+            self.mark_settings_dirty();
         }
     }
 
@@ -561,14 +633,14 @@ impl MissiveApp {
             {
                 self.settings.locally_unread.push(thread_id.to_string());
             }
+            self.settings
+                .locally_unread_at
+                .insert(thread_id.to_string(), now_ms());
             if self.selected.as_deref() == Some(thread_id) {
                 self.thread_ops.keep_unread = Some(thread_id.to_string());
             }
         } else {
-            self.settings.locally_unread.retain(|id| id != thread_id);
-            if self.thread_ops.keep_unread.as_deref() == Some(thread_id) {
-                self.thread_ops.keep_unread = None;
-            }
+            self.forget_unread_mark(thread_id);
             let request = self.thread_by_id(thread_id).is_some_and(is_request);
             if !request {
                 self.mark_thread_read(thread_id, cx);
@@ -845,7 +917,7 @@ impl MissiveApp {
             self.settings.locally_unread.len(),
             self.settings.locally_archived.len(),
         );
-        self.settings.locally_unread.retain(|id| id != thread_id);
+        self.forget_unread_mark(thread_id);
         self.settings.locally_archived.remove(thread_id);
         let mut changed = false;
         for folder in self.settings.folders.iter_mut() {
@@ -1754,10 +1826,37 @@ fn new_folder_id(folders: &[Folder], mut stamp: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::{
-        ephemeral_label, folder_name_problem, is_image_path, is_inbox_folder, new_folder_id,
+        date_marks, ephemeral_label, folder_name_problem, is_image_path, is_inbox_folder,
+        new_folder_id, read_since,
     };
-    use crate::settings::Folder;
+    use crate::{model::Message, settings::Folder};
+
+    #[::core::prelude::v1::test]
+    fn a_thread_read_or_answered_after_the_mark_is_no_longer_unread() {
+        let message = |is_outgoing: bool, timestamp_ms: i64| Message {
+            is_outgoing,
+            timestamp_ms,
+            ..Message::default()
+        };
+        assert!(!read_since(100, 0, &[]));
+        assert!(!read_since(100, 100, &[message(true, 100), message(false, 200)]));
+        assert!(read_since(100, 101, &[]));
+        assert!(read_since(100, 0, &[message(true, 101), message(false, 200)]));
+    }
+
+    #[::core::prelude::v1::test]
+    fn unread_marks_without_a_time_are_dated_once() {
+        let marked = vec!["old".to_string(), "dated".to_string()];
+        let mut times = HashMap::from([("dated".to_string(), 5), ("orphan".to_string(), 6)]);
+        assert!(date_marks(&marked, &mut times, 50));
+        assert_eq!(times.len(), 2);
+        assert_eq!(times["old"], 50);
+        assert_eq!(times["dated"], 5);
+        assert!(!date_marks(&marked, &mut times, 60));
+    }
 
     fn folder(id: &str, name: &str) -> Folder {
         Folder {

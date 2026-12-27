@@ -141,14 +141,8 @@ func (b *MetaBackend) EditMessage(ctx context.Context, threadID, messageID, text
 	if err != nil {
 		return err
 	}
-	if updated, ok := b.store.UpdateMessage(messageID, func(m *Message) bool {
-		if m.Text == text && m.Edited {
-			return false
-		}
-		m.Text, m.Edited, m.Mentions = text, true, nil
-		return true
-	}); ok {
-		b.emitMessage(EventMessageUpdate, updated)
+	if updated, ok := b.store.ApplyEdit(messageID, text, nil, b.store.NextEditTime(messageID)); ok {
+		b.emitUpdated(updated)
 	}
 	return nil
 }
@@ -175,11 +169,13 @@ func (b *MetaBackend) Unsend(ctx context.Context, threadID, messageID string) er
 
 func (b *MetaBackend) markUnsent(messageID string) {
 	if updated, ok := b.store.MarkUnsent(messageID); ok {
-		b.emitMessage(EventMessageUpdate, updated)
+		b.emitUpdated(updated)
 	}
 }
 
 func (b *MetaBackend) removeMessageLocally(threadID, messageID string) {
+	b.store.HideMessage(messageID)
+	b.persistSoon()
 	if _, ok := b.store.RemoveMessage(messageID); ok {
 		b.out.Emit(EventMessageRemoved, MessageRemovedEvent{ThreadID: threadID, MessageID: messageID})
 		b.emitThread(threadID)

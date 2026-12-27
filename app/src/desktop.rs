@@ -1,4 +1,4 @@
-use gpui_kit::Window;
+use gpui_kit::{App, Window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
@@ -205,6 +205,26 @@ pub fn hide_window(window: &Window) -> bool {
     };
     unsafe { ShowWindow(hwnd as _, SW_HIDE) };
     true
+}
+
+#[cfg(windows)]
+fn hide_windows(cx: &mut App) {
+    let active = cx.active_window();
+    let mut handles = cx.windows();
+    handles.sort_by_key(|handle| Some(*handle) == active);
+    for handle in handles {
+        let _ = handle.update(cx, |_, window, _| hide_window(window));
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_windows(cx: &mut App) {
+    cx.hide();
+}
+
+pub fn quit(cx: &mut App) {
+    hide_windows(cx);
+    cx.quit();
 }
 
 #[cfg(windows)]

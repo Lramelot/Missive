@@ -73,7 +73,7 @@ fn main() {
             let main_id = main_window.window_id();
             cx.on_window_closed(move |cx, closed| {
                 if closed == main_id {
-                    cx.quit();
+                    desktop::quit(cx);
                 }
             })
             .detach();

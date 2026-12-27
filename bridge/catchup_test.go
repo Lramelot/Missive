@@ -126,9 +126,9 @@ func TestReconnectCatchesUpStaleThreads(t *testing.T) {
 	b.store.UpdateThread("6", func(rec *threadRec) { rec.LastActivityMS = 1_000_000 })
 	b.store.UpdateThread("7", func(rec *threadRec) { rec.LastActivityMS = 3_000_000 })
 	var fetched sync.Map
-	b.latestPageFn = func(ctx context.Context, rec threadRec) bool {
+	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		fetched.Store(rec.ID, true)
-		return true
+		return pageResult{ok: true}
 	}
 	b.catchUpStaleThreads()
 	waitFor(t, 5*time.Second, func() bool {
@@ -150,12 +150,12 @@ func TestCatchUpFetchesMessagesNewerThanCache(t *testing.T) {
 	var calls atomic.Int32
 	var addNew atomic.Bool
 	addNew.Store(true)
-	b.latestPageFn = func(ctx context.Context, rec threadRec) bool {
+	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		calls.Add(1)
 		if addNew.Load() {
 			b.store.PutMessage(Message{ID: "new", ThreadID: rec.ID, TimestampMS: 2_000_000})
 		}
-		return true
+		return pageResult{ok: true}
 	}
 	idle := func() bool {
 		_, running := b.backfills.Load("5|latest")

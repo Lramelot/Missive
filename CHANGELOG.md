@@ -7,6 +7,35 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+### Added
+
+- A notification reports the messages received while the computer was asleep or offline. Beyond three
+  conversations, a single notification sums them up.
+- A "Resync" button in Settings > Diagnostics reads the list and the displayed conversations again.
+  A "Retry" button appears at the top of the window when the connection is in error.
+- An outage that only affects encrypted chats is shown at the top of the window.
+
+### Fixed
+
+- When the computer wakes up or the network comes back, Missive reconnects and fetches messages much
+  faster. A stuck connection is replaced instead of staying silent.
+- No hole is left in a conversation after a long outage, even when many messages were missed or the
+  recovery was interrupted.
+- Encrypted conversations also recover the edits, deletions and reactions made in the meantime. A
+  message that could not be read at first is recovered shortly after.
+- When a conversation becomes encrypted, its older messages stay visible.
+- A message you deleted for yourself no longer comes back.
+- Unread counts better match the messages you have not read, including after reading or answering on
+  another device.
+- An open conversation is no longer marked as read while the window is hidden or in the background.
+- The preview in the list follows the edit or deletion of the last message.
+- An archived conversation that receives a message goes back to the main list.
+- Sent messages keep their place in the conversation. A message that failed to send no longer hides
+  who has seen the last one.
+- A conversation that fails to load is loaded again on its own.
+- Quitting Missive no longer loses the latest messages received, and installing an update keeps your
+  drafts.
+
 ## [0.3.4] - 2026-12-12
 
 ### Fixed

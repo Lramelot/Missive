@@ -268,7 +268,7 @@ impl MissiveApp {
         self.messages
             .get(thread_id)?
             .iter()
-            .rposition(|m| m.is_outgoing && !m.system)
+            .rposition(|m| m.is_outgoing && !m.system && !is_local(m))
     }
 
     pub(crate) fn remeasure_last_outgoing(&mut self, thread_id: &str, cx: &mut Context<Self>) {
@@ -617,7 +617,7 @@ impl MissiveApp {
         if list.iter().any(|m| m.id == message.id) {
             return;
         }
-        let position = list.partition_point(|m| m.timestamp_ms <= message.timestamp_ms);
+        let position = super::message_store::sorted_position(list, message.timestamp_ms);
         list.insert(position, message);
         if is_selected {
             self.scroller.update(cx, |scroller, cx| {
@@ -1195,9 +1195,11 @@ impl MissiveApp {
         if self.generation(thread_id) != generation || !self.messages.contains_key(thread_id) {
             return None;
         }
+        let page = result.ok()?;
+        self.older.entry(thread_id.to_string()).or_default().whole = page.len() < JUMP_PAGE;
         let (mut older, _) = super::library::older_page_additions(
             self.messages.get(thread_id).map(Vec::as_slice).unwrap_or_default(),
-            result.ok()?,
+            page,
             oldest,
         );
         let count = older.len();

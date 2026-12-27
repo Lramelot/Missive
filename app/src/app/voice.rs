@@ -531,7 +531,7 @@ impl MissiveApp {
             ..Message::default()
         };
         if let Some(thread) = self.threads.iter_mut().find(|t| t.id == thread_id) {
-            thread.snippet = super::preview(&message);
+            super::set_snippet(thread, &message);
             thread.last_activity_ms = thread.last_activity_ms.max(now);
         }
         self.sort_threads();

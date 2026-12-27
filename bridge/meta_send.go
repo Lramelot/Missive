@@ -79,11 +79,23 @@ func (b *MetaBackend) executeSendTasks(ctx context.Context, client *messagix.Cli
 	return client.ExecuteTasks(ctx, tasks...)
 }
 
-func (b *MetaBackend) executeLSSend(ctx context.Context, client *messagix.Client, key, otid int64, task *socket.SendMessageTask, echo Message, onEcho func(msgID string)) (string, error) {
+var lateEchoWindow = time.Hour
+
+func (b *MetaBackend) forgetClientIDLater(otid string) {
+	time.AfterFunc(lateEchoWindow, func() { b.pendingClientIDs.Delete(otid) })
+}
+
+func (b *MetaBackend) executeLSSend(ctx context.Context, client *messagix.Client, key, otid int64, task *socket.SendMessageTask, echo Message, onEcho func(msgID string)) (sentID string, err error) {
 	otidStr := strconv.FormatInt(otid, 10)
 	if echo.ClientID != "" {
 		b.pendingClientIDs.Store(otidStr, echo.ClientID)
-		defer b.pendingClientIDs.Delete(otidStr)
+		defer func() {
+			if isUncertain(err) {
+				b.forgetClientIDLater(otidStr)
+			} else {
+				b.pendingClientIDs.Delete(otidStr)
+			}
+		}()
 	}
 	tasks := []socket.Task{task}
 	marksRead := sendMarksRead(ctx)

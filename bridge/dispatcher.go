@@ -63,6 +63,7 @@ func (o *Output) respondErr(id int64, err error) {
 const (
 	maxListLimit          = 500
 	maxConcurrentRequests = 64
+	shutdownWait          = time.Second
 )
 
 type Dispatcher struct {
@@ -99,6 +100,7 @@ func (d *Dispatcher) Run(r io.Reader) {
 }
 
 func (d *Dispatcher) Shutdown(timeout time.Duration) {
+	d.backend.Flush()
 	d.cancel()
 	done := make(chan struct{})
 	go func() {

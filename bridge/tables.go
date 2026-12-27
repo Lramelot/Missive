@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -28,25 +29,42 @@ type tableContext struct {
 	changed       map[string]bool
 	authoritative map[string]bool
 	active        map[int64]bool
-	upserted      map[string]bool
+	upserted      map[string]pageResult
 	historyMsgs   map[string]bool
-	latestBefore  map[string]int64
+	oldestBefore  map[string]int64
 	quiet         map[string][]Message
 }
 
-func (tc *tableContext) previousLatest(id string) int64 {
-	if latest, ok := tc.latestBefore[id]; ok {
-		return latest
+func (tc *tableContext) previousOldest(id string) int64 {
+	if oldest, ok := tc.oldestBefore[id]; ok {
+		return oldest
 	}
-	latest := tc.b.store.LatestTimestamp(id)
-	tc.latestBefore[id] = latest
-	return latest
+	oldest, _ := tc.b.store.OldestMessage(id)
+	tc.oldestBefore[id] = oldest.TimestampMS
+	return oldest.TimestampMS
 }
 
 func (tc *tableContext) noteQuiet(msg Message) {
-	if msg.TimestampMS > tc.previousLatest(msg.ThreadID) {
+	if msg.TimestampMS >= tc.previousOldest(msg.ThreadID) {
 		tc.quiet[msg.ThreadID] = append(tc.quiet[msg.ThreadID], msg)
 	}
+}
+
+func lsPage(um *table.UpsertMessages) pageResult {
+	page := pageResult{ok: true}
+	if um.Range != nil {
+		page.hasMore = um.Range.HasMoreBefore
+		page.oldestMS = um.Range.MinTimestampMs
+		page.oldestID = um.Range.MinMessageId
+	}
+	if page.oldestMS == 0 || page.oldestID == "" {
+		for _, wm := range um.Messages {
+			if wm.LSInsertMessage != nil && (page.oldestMS == 0 || wm.TimestampMs <= page.oldestMS) {
+				page.oldestMS, page.oldestID = wm.TimestampMs, wm.MessageId
+			}
+		}
+	}
+	return page
 }
 
 func (tc *tableContext) threadID(key int64) string {
@@ -73,11 +91,12 @@ func (b *MetaBackend) handleTable(tbl *table.LSTable, mode tableMode) {
 		changed:       make(map[string]bool),
 		authoritative: make(map[string]bool),
 		active:        make(map[int64]bool),
-		upserted:      make(map[string]bool),
+		upserted:      make(map[string]pageResult),
 		historyMsgs:   make(map[string]bool),
-		latestBefore:  make(map[string]int64),
+		oldestBefore:  make(map[string]int64),
 		quiet:         make(map[string][]Message),
 	}
+	before := b.store.Generation()
 	tc.collectActive(tbl)
 	tc.handleHybrid(tbl)
 	tc.handleContacts(tbl)
@@ -94,7 +113,15 @@ func (b *MetaBackend) handleTable(tbl *table.LSTable, mode tableMode) {
 	tc.handleEphemeral(tbl)
 
 	for id, msgs := range tc.quiet {
-		b.out.Emit(EventBackfilled, MessagesBackfilledEvent{ThreadID: id, Messages: msgs})
+		oldest := tc.previousOldest(id)
+		_, catchingUp := b.backfills.Load(id + "|latest")
+		_, scrolling := b.backfills.Load(id + "|older")
+		since := int64(math.MaxInt64)
+		if !catchingUp && (!scrolling || oldest > 0) {
+			rec, _ := b.store.Thread(id)
+			since = b.missedSince(rec, oldest)
+		}
+		b.emitBackfilled(id, msgs, since)
 	}
 	ids := make([]string, 0, len(tc.changed))
 	for id := range tc.changed {
@@ -105,8 +132,11 @@ func (b *MetaBackend) handleTable(tbl *table.LSTable, mode tableMode) {
 			b.out.Emit(EventThreads, ThreadsEvent{Threads: threads})
 		}
 	}
-	for id := range tc.upserted {
-		b.notifyFetchWaiters(id)
+	for id, page := range tc.upserted {
+		b.notifyFetchWaiters(id, page)
+	}
+	if b.store.Generation() != before {
+		b.persistSoon()
 	}
 }
 
@@ -122,6 +152,12 @@ func (tc *tableContext) collectActive(tbl *table.LSTable) {
 	}
 	for _, r := range tbl.LSInsertNewMessageRange {
 		tc.active[r.ThreadKey] = true
+	}
+	for _, m := range tbl.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID {
+		tc.active[m.ThreadJID] = true
+	}
+	for _, h := range tbl.LSVerifyHybridThreadExists {
+		tc.active[h.ThreadJID] = true
 	}
 }
 
@@ -140,7 +176,7 @@ func (tc *tableContext) handleHybrid(tbl *table.LSTable) {
 		waID := itoa(h.ThreadJID)
 		if h.ThreadKey != h.ThreadJID {
 			fbID := itoa(h.ThreadKey)
-			if store.RemoveThread(fbID) {
+			if store.MoveThread(fbID, waID) {
 				tc.b.out.Emit(EventThreadRemoved, ThreadRemovedEvent{ThreadID: fbID})
 			}
 		}
@@ -158,16 +194,11 @@ func (tc *tableContext) handleHybrid(tbl *table.LSTable) {
 			if h.LastActivityTimestampMS > rec.LastActivityMS {
 				rec.LastActivityMS = h.LastActivityTimestampMS
 			}
-			if h.LastReadWatermarkTimestampMS > rec.LastReadMS {
-				rec.LastReadMS = h.LastReadWatermarkTimestampMS
-			}
+			advanced := rec.readUpTo(h.LastReadWatermarkTimestampMS)
 			rec.MetaReadMS = max(rec.MetaReadMS, h.LastReadWatermarkTimestampMS)
 			rec.MarkedReadMS = min(rec.MarkedReadMS, h.LastReadWatermarkTimestampMS)
-			if rec.LastActivityMS <= rec.LastReadMS {
-				rec.UnreadCount = 0
-			} else if rec.UnreadCount == 0 {
-				rec.UnreadCount = 1
-			}
+			store.recountUnreadLocked(rec, advanced)
+			store.flagActivityUnreadLocked(rec)
 		})
 		tc.touch(waID)
 	}
@@ -221,20 +252,24 @@ func (tc *tableContext) applyThread(f threadFields) {
 	legacy := mapped != f.key && !f.threadType.IsWhatsApp()
 	tc.b.store.UpdateThread(id, func(rec *threadRec) {
 		fresh := f.lastActivity >= rec.LastActivityMS
+		if rec.SnippetDeleted {
+			fresh = f.lastActivity >= rec.LastActivityMS+1000
+			rec.SnippetDeleted = !fresh || legacy
+		}
 		if !legacy || rec.Name == "" {
 			rec.Name = f.name
 		}
 		if f.pictureURL != "" && (!legacy || rec.AvatarURL == "") {
 			rec.AvatarURL = f.pictureURL
 		}
-		if f.snippet != "" && ((fresh && !legacy) || rec.Snippet == "") {
+		if f.snippet != "" && ((fresh && !legacy) || (rec.Snippet == "" && !rec.SnippetDeleted)) {
 			rec.Snippet = f.snippet
 			if fresh && !legacy {
 				rec.SnippetMS = max(rec.SnippetMS, f.lastActivity)
 			}
 		}
 		rec.LastActivityMS = max(rec.LastActivityMS, f.lastActivity)
-		rec.LastReadMS = max(rec.LastReadMS, f.lastRead)
+		advanced := rec.readUpTo(f.lastRead)
 		if !legacy {
 			rec.MetaReadMS = max(rec.MetaReadMS, f.lastRead)
 			rec.MarkedReadMS = min(rec.MarkedReadMS, f.lastRead)
@@ -265,14 +300,11 @@ func (tc *tableContext) applyThread(f threadFields) {
 		if !rec.IsGroup {
 			rec.PeerID = id
 		}
-		switch {
-		case rec.LastActivityMS <= rec.LastReadMS:
-			rec.UnreadCount = 0
-		case f.hasUnreadInfo && f.unread > 0 && !legacy:
-			rec.UnreadCount = int(f.unread)
-		default:
-			rec.UnreadCount = max(rec.UnreadCount, 1)
+		if f.hasUnreadInfo && f.unread > 0 && !legacy && f.lastRead >= rec.LastReadMS {
+			rec.UnreadCount, advanced = int(f.unread), false
 		}
+		tc.b.store.recountUnreadLocked(rec, advanced)
+		tc.b.store.flagActivityUnreadLocked(rec)
 	})
 	if !legacy {
 		tc.authoritative[id] = true
@@ -418,20 +450,36 @@ func (tc *tableContext) removeThread(id string) {
 }
 
 func (tc *tableContext) handleThreadDeletes(tbl *table.LSTable) {
-	for _, d := range tbl.LSDeleteThread {
-		if !tc.active[d.ThreadKey] {
-			tc.removeThread(tc.threadID(d.ThreadKey))
+	remove := func(key int64, translate bool) {
+		mapped := tc.b.store.MapThreadKey(key)
+		if tc.active[key] || tc.active[mapped] || (mapped != key && !translate) {
+			return
 		}
+		tc.removeThread(itoa(mapped))
+	}
+	for _, d := range tbl.LSDeleteThread {
+		remove(d.ThreadKey, false)
 	}
 	for _, d := range tbl.LSDeletePartialThread {
-		if !tc.active[d.ThreadKey] {
-			tc.removeThread(tc.threadID(d.ThreadKey))
-		}
+		remove(d.ThreadKey, true)
 	}
 	for _, d := range tbl.LSDeleteMessageRequest {
-		if !tc.active[d.ThreadKey] {
-			tc.removeThread(tc.threadID(d.ThreadKey))
-		}
+		remove(d.ThreadKey, false)
+	}
+}
+
+func (tc *tableContext) messageUpdated(msg Message) {
+	tc.b.emitMessage(EventMessageUpdate, msg)
+	if threadID, changed := tc.b.store.RefreshSnippet(msg.ID); changed {
+		tc.touch(threadID)
+	}
+}
+
+func (tc *tableContext) recountAuthoritative() {
+	for id := range tc.authoritative {
+		tc.b.store.UpdateExistingThread(id, func(rec *threadRec) {
+			tc.b.store.recountUnreadLocked(rec, false)
+		})
 	}
 }
 
@@ -445,7 +493,7 @@ func (tc *tableContext) handleMessages(tbl *table.LSTable) {
 	upsert, insert := tbl.WrapMessages()
 	for key, um := range upsert {
 		id := tc.threadID(key)
-		tc.previousLatest(id)
+		tc.previousOldest(id)
 		for _, wm := range um.Messages {
 			if wm.LSInsertMessage == nil || wm.MessageId == "" || tc.applyPoll(id, wm) {
 				continue
@@ -457,9 +505,11 @@ func (tc *tableContext) handleMessages(tbl *table.LSTable) {
 			tc.historyMsgs[msg.ID] = true
 			prev, existed := store.PutMessage(msg)
 			if !existed {
+				b.applyHistoryToThread(msg)
+				tc.touch(id)
 				tc.noteQuiet(msg)
 			} else if msg = keepUnsentContent(prev, msg); messageChanged(prev, msg) {
-				b.emitMessage(EventMessageUpdate, msg)
+				tc.messageUpdated(msg)
 			}
 		}
 		if um.Range != nil {
@@ -468,7 +518,7 @@ func (tc *tableContext) handleMessages(tbl *table.LSTable) {
 				store.SetHasMoreBefore(id, um.Range.HasMoreBefore)
 			}
 		}
-		tc.upserted[id] = true
+		tc.upserted[id] = lsPage(um)
 	}
 	for _, wm := range insert {
 		if wm.LSInsertMessage == nil || wm.MessageId == "" || wm.MessageId == wm.OfflineThreadingId {
@@ -482,29 +532,30 @@ func (tc *tableContext) handleMessages(tbl *table.LSTable) {
 		if store.HasThread(id) {
 			b.applyEphemeral(id, wm)
 		}
-		tc.previousLatest(id)
+		tc.previousOldest(id)
 		prev, existed := store.PutMessage(msg)
 		if existed {
 			if msg = keepUnsentContent(prev, msg); messageChanged(prev, msg) {
-				b.emitMessage(EventMessageUpdate, msg)
+				tc.messageUpdated(msg)
 			}
 			continue
 		}
 		live := tc.mode == modeLive && isLiveTimestamp(msg.TimestampMS) && !b.lsCatchingUp.Load()
 		if tc.mode == modeLive && !tc.authoritative[id] {
 			if live {
-				b.applyMessageToThread(msg)
+				b.applyMessageToThread(msg, false)
 			} else {
 				b.applyHistoryToThread(msg)
 			}
 			tc.touch(id)
 		}
 		if live {
-			b.emitMessage(EventMessage, msg)
+			b.emitLive(msg)
 		} else {
 			tc.noteQuiet(msg)
 		}
 	}
+	tc.recountAuthoritative()
 	for _, edit := range tbl.LSEditMessage {
 		text := edit.Text
 		if updated, ok := store.UpdateMessage(edit.MessageID, func(m *Message) bool {
@@ -518,7 +569,7 @@ func (tc *tableContext) handleMessages(tbl *table.LSTable) {
 			m.Edited = true
 			return true
 		}); ok {
-			b.emitMessage(EventMessageUpdate, updated)
+			tc.messageUpdated(updated)
 		}
 	}
 	for _, del := range tbl.LSDeleteMessage {
@@ -618,7 +669,11 @@ func (tc *tableContext) handleThreadMeta(tbl *table.LSTable) {
 		if !store.HasThread(id) {
 			continue
 		}
-		store.UpdateThread(id, func(rec *threadRec) { rec.Snippet = s.Snippet })
+		store.UpdateThread(id, func(rec *threadRec) {
+			if !rec.SnippetDeleted {
+				rec.Snippet = s.Snippet
+			}
+		})
 		tc.touch(id)
 	}
 	for _, n := range tbl.LSSyncUpdateThreadName {
@@ -654,12 +709,10 @@ func (tc *tableContext) handleThreadMeta(tbl *table.LSTable) {
 		id := tc.threadID(key)
 		if store.HasThread(id) {
 			store.UpdateThread(id, func(rec *threadRec) {
-				rec.LastReadMS = max(rec.LastReadMS, watermark)
+				advanced := rec.readUpTo(watermark)
 				rec.MetaReadMS = max(rec.MetaReadMS, watermark)
 				rec.MarkedReadMS = min(rec.MarkedReadMS, watermark)
-				if rec.LastReadMS >= rec.LastActivityMS {
-					rec.UnreadCount = 0
-				}
+				store.recountUnreadLocked(rec, advanced)
 			})
 			tc.touch(id)
 		}

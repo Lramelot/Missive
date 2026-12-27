@@ -415,6 +415,9 @@ views:
     title:
       en: "Couldn't start"
       fr: "Impossible de démarrer"
+  retry:
+    en: "Retry"
+    fr: "Réessayer"
   update_ready:
     en: "Update ready · Restart"
     fr: "Mise à jour prête · Redémarrer"
@@ -486,6 +489,13 @@ widgets:
     online:
       en: "Online"
       fr: "En ligne"
+  e2ee:
+    reconnecting:
+      en: "Encrypted chats: reconnecting…"
+      fr: "Discussions chiffrées : reconnexion…"
+    error:
+      en: "Encrypted chats unavailable"
+      fr: "Discussions chiffrées indisponibles"
   weekday_short:
     mon:
       en: "Mon"

@@ -16,6 +16,7 @@ var commands = map[string]commandHandler{
 	"login":           cmdLogin,
 	"logout":          cmdLogout,
 	"connect":         cmdConnect,
+	"wake":            cmdWake,
 	"set_active":      cmdSetActive,
 	"history_status":  cmdHistoryStatus,
 	"restore_history": cmdRestoreHistory,

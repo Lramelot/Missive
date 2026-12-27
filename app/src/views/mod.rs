@@ -25,12 +25,12 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 use crate::{
-    app::{Link, MissiveApp, Screen},
+    app::{E2eeNotice, Link, MissiveApp, Screen},
     style::Palette,
 };
 
 pub(crate) use settings::refresh_form_language;
-pub use widgets::{AvatarSpec, link_color, link_label};
+pub use widgets::{AvatarSpec, e2ee_label, link_color, link_label};
 
 impl Render for MissiveApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -346,6 +346,10 @@ impl MissiveApp {
     fn render_title_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = matches!(self.update, Some(crate::updates::UpdateState::Ready { .. }));
         let accent_hover = p.accent_strong;
+        let hover = p.hover;
+        let main = matches!(self.screen, Screen::Main);
+        let e2ee = self.e2ee_notice().filter(|_| main);
+        let failed = main && (self.link == Link::Error || e2ee == Some(E2eeNotice::Failed));
         TitleBar::new().bg(p.canvas).border_color(p.canvas).child(
             h_flex()
                 .gap_2()
@@ -358,7 +362,7 @@ impl MissiveApp {
                         .child("Missive"),
                 )
                 .when(
-                    matches!(self.screen, Screen::Main) && self.link != Link::Online,
+                    main && self.link != Link::Online,
                     |el| {
                         el.child(
                             h_flex()
@@ -376,6 +380,33 @@ impl MissiveApp {
                         )
                     },
                 )
+                .when_some(e2ee, |el, notice| {
+                    el.child(
+                        div()
+                            .ml_3()
+                            .text_size(px(12.))
+                            .text_color(p.text_faint)
+                            .child(e2ee_label(&notice)),
+                    )
+                })
+                .when(failed, |el| {
+                    el.child(
+                        div()
+                            .id("titlebar-retry")
+                            .px_2()
+                            .h(px(22.))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .text_color(p.accent_text)
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover))
+                            .child(ts!("views.retry"))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| this.resync(cx))),
+                    )
+                })
                 .when(ready, |el| {
                     el.child(
                         div()

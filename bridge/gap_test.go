@@ -125,23 +125,25 @@ func TestCatchUpWalksBackToTheCache(t *testing.T) {
 			b.store.PutMessage(Message{ID: fmt.Sprintf("n%02d", i), ThreadID: "5", TimestampMS: 2_000_000 + int64(i)*1_000})
 		}
 	}
-	b.latestPageFn = func(ctx context.Context, rec threadRec) bool {
+	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		put(30, 50)
-		return true
+		return pageResult{ok: true, oldestMS: 2_030_000, oldestID: "n30", hasMore: true}
 	}
 	var mu sync.Mutex
 	var refs []string
-	b.pageBeforeFn = func(ctx context.Context, rec threadRec, ref Message) bool {
+	b.pageBeforeFn = func(ctx context.Context, rec threadRec, ref Message) pageResult {
 		mu.Lock()
 		refs = append(refs, ref.ID)
 		mu.Unlock()
 		switch ref.ID {
 		case "n30":
 			put(10, 30)
+			return pageResult{ok: true, oldestMS: 2_010_000, oldestID: "n10", hasMore: true}
 		case "n10":
 			put(4, 10)
+			return pageResult{ok: true, oldestMS: 900_000, oldestID: "earlier", hasMore: true}
 		}
-		return true
+		return pageResult{}
 	}
 
 	if _, err := b.Messages(context.Background(), "5", 0, 10, true); err != nil {
@@ -163,14 +165,14 @@ func TestCatchUpWithFewNewMessagesFetchesOnePage(t *testing.T) {
 	b, buf, _ := loggedInBackend(t)
 	b.store.PutMessage(Message{ID: "seen", ThreadID: "5", TimestampMS: 1_000_000})
 	b.store.UpdateThread("5", func(rec *threadRec) { rec.LastActivityMS = 3_000_000 })
-	b.latestPageFn = func(ctx context.Context, rec threadRec) bool {
+	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		b.store.PutMessage(Message{ID: "new", ThreadID: "5", TimestampMS: 3_000_000})
-		return true
+		return pageResult{ok: true, oldestMS: 1_000_000, oldestID: "seen", hasMore: true}
 	}
 	called := make(chan struct{}, 1)
-	b.pageBeforeFn = func(ctx context.Context, rec threadRec, ref Message) bool {
+	b.pageBeforeFn = func(ctx context.Context, rec threadRec, ref Message) pageResult {
 		called <- struct{}{}
-		return true
+		return pageResult{}
 	}
 	if _, err := b.Messages(context.Background(), "5", 0, 1, true); err != nil {
 		t.Fatal(err)
@@ -178,7 +180,7 @@ func TestCatchUpWithFewNewMessagesFetchesOnePage(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return len(eventsOf(t, buf, EventBackfilled)) > 0 })
 	select {
 	case <-called:
-		t.Fatal("a short catch-up page cannot hide a gap and must not page further")
+		t.Fatal("a page that reaches the cache cannot hide a gap and must not page further")
 	default:
 	}
 }

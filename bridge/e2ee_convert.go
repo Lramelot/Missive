@@ -252,6 +252,7 @@ type fbConversion struct {
 	editID       string
 	editText     string
 	editMentions []Mention
+	editMS       int64
 	revokeID     string
 	reactTarget  string
 	reactEmoji   string
@@ -279,6 +280,7 @@ func (b *MetaBackend) convertFBMessage(threadID string, evt *events.FBMessage) f
 			case *waConsumerApplication.ConsumerApplication_Content_EditMessage:
 				conv.editID = c.EditMessage.GetKey().GetID()
 				conv.targetKey = c.EditMessage.GetKey()
+				conv.editMS = evt.Info.Timestamp.UnixMilli()
 				conv.editText, conv.editMentions = b.waTextWithMentions(threadID, c.EditMessage.GetMessage())
 				return conv
 			case *waConsumerApplication.ConsumerApplication_Content_ReactionMessage:
@@ -336,7 +338,7 @@ func (b *MetaBackend) convertFBMessage(threadID string, evt *events.FBMessage) f
 		SenderID:    sender,
 		SenderName:  senderName,
 		Text:        text,
-		TimestampMS: evt.Info.Timestamp.UnixMilli(),
+		TimestampMS: waMessageTimestamp(evt.Info.ID, evt.Info.Timestamp),
 		IsOutgoing:  isOutgoing,
 		Attachments: attachments,
 		ReplyToID:   evt.FBApplication.GetMetadata().GetQuotedMessage().GetStanzaID(),

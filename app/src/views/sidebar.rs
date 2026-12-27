@@ -771,13 +771,7 @@ impl MissiveApp {
                 .truncate()
                 .text_color(if unread { p.text } else { p.text_muted })
                 .when(unread, |el| el.font_weight(FontWeight::SEMIBOLD))
-                .child(SharedString::from(
-                    thread
-                        .snippet
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ))
+                .child(row_snippet(thread))
                 .into_any_element()
         };
 
@@ -932,6 +926,14 @@ fn rail_button(
         }))
 }
 
+fn row_snippet(thread: &Thread) -> SharedString {
+    if thread.snippet_deleted {
+        return ts!("message.removed");
+    }
+    let words: Vec<&str> = thread.snippet.split_whitespace().collect();
+    words.join(" ").into()
+}
+
 pub(super) fn display_name(thread: &Thread) -> String {
     if thread.name.trim().is_empty() {
         t!("sidebar.conversation").into_owned()
@@ -942,7 +944,20 @@ pub(super) fn display_name(thread: &Thread) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::shortcut_label;
+    use super::{row_snippet, shortcut_label};
+    use crate::model::Thread;
+
+    #[::core::prelude::v1::test]
+    fn a_deleted_last_message_shows_the_translated_label() {
+        let _guard = crate::i18n::scoped("fr");
+        let mut thread: Thread = serde_json::from_str(
+            r#"{"id":"t","name":"t","last_activity_ms":1,"snippet":" à \n demain "}"#,
+        )
+        .unwrap();
+        assert_eq!(row_snippet(&thread), "à demain");
+        thread.snippet_deleted = true;
+        assert_eq!(row_snippet(&thread), "Message retiré");
+    }
 
     #[::core::prelude::v1::test]
     fn search_shortcut_uses_the_command_key_on_macos() {

@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
+	"strings"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waArmadilloApplication"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waMediaTransport"
 	"go.mau.fi/whatsmeow/types"
@@ -21,6 +22,7 @@ func (b *MetaBackend) applyEditOrRevoke(conv fbConversion) bool {
 	case conv.reactTarget != "":
 		prev := b.store.ReactionOf(conv.reactTarget, conv.reactActor)
 		if b.store.SetReaction(conv.reactTarget, conv.reactActor, conv.reactEmoji, conv.reactTS) {
+			b.persistSoon()
 			if msg, ok := b.store.FindMessage(conv.reactTarget); ok {
 				b.emitMessage(EventMessageUpdate, msg)
 			}
@@ -32,29 +34,28 @@ func (b *MetaBackend) applyEditOrRevoke(conv fbConversion) bool {
 		}
 		return true
 	case conv.editID != "":
+		if b.keepForLater(conv, conv.editID) {
+			return true
+		}
 		if !b.authorizedWATarget(conv, false) {
 			b.log.Warn().Msg("Ignoring encrypted edit of a message the sender does not own")
 			return true
 		}
-		text, mentions := conv.editText, conv.editMentions
-		if updated, ok := b.store.UpdateMessage(conv.editID, func(m *Message) bool {
-			if m.Text == text && m.Edited && slices.Equal(m.Mentions, mentions) {
-				return false
-			}
-			m.Mentions = mentions
-			m.Text = text
-			m.Edited = true
-			return true
-		}); ok {
-			b.emitMessage(EventMessageUpdate, updated)
+		if updated, ok := b.store.ApplyEdit(conv.editID, conv.editText, conv.editMentions, conv.editMS); ok {
+			b.persistSoon()
+			b.emitUpdated(updated)
 		}
 		return true
 	case conv.revokeID != "":
+		if b.keepForLater(conv, conv.revokeID) {
+			return true
+		}
 		if !b.authorizedWATarget(conv, true) {
 			b.log.Warn().Msg("Ignoring encrypted revoke of a message the sender does not own")
 			return true
 		}
 		b.markUnsent(conv.revokeID)
+		b.persistSoon()
 		return true
 	}
 	return false
@@ -68,10 +69,47 @@ func (b *MetaBackend) storeConvertedMedia(conv fbConversion) {
 	}
 }
 
+func (b *MetaBackend) handleMetadataSync(evt *events.FBMessage, sync *waArmadilloApplication.Armadillo_ApplicationData_MetadataSyncNotification) {
+	if !evt.Info.IsFromMe {
+		b.log.Warn().Msg("Ignoring an encrypted metadata sync sent by someone else")
+		return
+	}
+	for _, action := range sync.GetActions() {
+		chat := action.GetChatAction()
+		if chat.GetChatDelete() == nil {
+			b.log.Info().Str("action", fmt.Sprintf("%T %T", action.GetActionType(), chat.GetAction())).Msg("Ignoring an unsupported encrypted metadata sync action")
+			continue
+		}
+		chatID := chat.GetChatID()
+		if !strings.ContainsRune(chatID, '@') {
+			chatID += "@" + types.MessengerServer
+		}
+		jid, err := types.ParseJID(chatID)
+		if err != nil {
+			b.log.Warn().Msg("Ignoring an encrypted chat delete without a valid chat")
+			continue
+		}
+		if b.store.RemoveThread(jid.User) {
+			b.persistSoon()
+			b.out.Emit(EventThreadRemoved, ThreadRemovedEvent{ThreadID: jid.User})
+		}
+	}
+}
+
 func (b *MetaBackend) handleFBMessage(evt *events.FBMessage) {
+	if sync := evt.GetArmadillo().GetPayload().GetApplicationData().GetMetadataSync(); sync != nil {
+		b.handleMetadataSync(evt, sync)
+		return
+	}
 	threadID := b.ensureE2EEThread(evt.Info.Chat)
 	conv := b.convertFBMessage(threadID, evt)
-	if b.applyEditOrRevoke(conv) || conv.msg == nil {
+	if b.applyEditOrRevoke(conv) {
+		return
+	}
+	if conv.msg == nil {
+		if kind, technical := payloadKind(evt); !technical {
+			b.log.Warn().Str("message_id", evt.Info.ID).Str("payload", kind).Msg("Ignoring an encrypted message without displayable content")
+		}
 		return
 	}
 	b.storeConvertedMedia(conv)
@@ -128,28 +166,26 @@ func (b *MetaBackend) handleWAReceipt(evt *events.Receipt) {
 	}
 	threadID := evt.Chat.User
 	ts := evt.Timestamp.UnixMilli()
-	self := b.store.SelfID()
-	if evt.Type == types.ReceiptTypeReadSelf || evt.Sender.User == self {
-		if b.store.HasThread(threadID) {
-			b.store.UpdateThread(threadID, func(rec *threadRec) {
-				rec.LastReadMS = max(rec.LastReadMS, ts)
-				rec.MetaReadMS = max(rec.MetaReadMS, ts)
-				if rec.LastReadMS >= rec.LastActivityMS {
-					rec.UnreadCount = 0
-				}
-			})
-			if view, ok := b.store.ThreadView(threadID); ok {
-				b.out.Emit(EventThreads, ThreadsEvent{Threads: []Thread{view}})
-			}
-		}
-		b.out.Emit(EventRead, ReadEvent{ThreadID: threadID, UserID: self, TimestampMS: ts})
-		return
-	}
 	readMS := ts
 	for _, id := range evt.MessageIDs {
 		if msg, ok := b.store.MessageInThread(threadID, id); ok && msg.TimestampMS > 0 {
 			readMS = max(readMS, msg.TimestampMS)
 		}
+	}
+	self := b.store.SelfID()
+	if evt.Type == types.ReceiptTypeReadSelf || evt.Sender.User == self {
+		if b.store.HasThread(threadID) {
+			b.store.UpdateThread(threadID, func(rec *threadRec) {
+				advanced := rec.readUpTo(readMS)
+				rec.MetaReadMS = max(rec.MetaReadMS, readMS)
+				b.store.recountUnreadLocked(rec, advanced)
+			})
+			if view, ok := b.store.ThreadView(threadID); ok {
+				b.out.Emit(EventThreads, ThreadsEvent{Threads: []Thread{view}})
+			}
+		}
+		b.out.Emit(EventRead, ReadEvent{ThreadID: threadID, UserID: self, TimestampMS: readMS})
+		return
 	}
 	if b.store.SetReadReceipt(threadID, evt.Sender.User, readMS) {
 		if view, ok := b.store.ThreadView(threadID); ok {

@@ -18,7 +18,7 @@ use crate::{
     },
     desktop::Tray,
     model::{
-        Attachment, BackfillEvent, ConnectionEvent, HistoryStatus, LoginResult, MediaItem, Message,
+        Attachment, BackfillEvent, ConnectionEvent, E2eeConnectionEvent, HistoryStatus, LoginResult, MediaItem, Message,
         MessageRemovedEvent, Participant, ReactionAddedEvent, PresenceEvent, ReadyEvent, SearchHit, Status, Thread, ThreadRemovedEvent, ThreadsEvent,
         TypingEvent, User,
     },
@@ -37,15 +37,20 @@ mod message_ops;
 mod message_store;
 mod notify_rules;
 mod planner;
+mod sync;
 mod system;
 mod thread_ops;
 mod voice;
 
 
 pub(crate) use media::{MediaQueue, thumb_key};
+pub(crate) use message_ops::is_local;
+use message_store::{Backfill, Buffered};
 pub(crate) use message_store::{MessageStore, list_change};
+pub(crate) use sync::E2eeNotice;
 
 pub(crate) const TYPING_TTL: Duration = Duration::from_secs(6);
+const LOADED_MESSAGES: usize = 80;
 
 #[derive(Clone)]
 pub(crate) enum Outgoing {
@@ -69,6 +74,7 @@ pub(crate) use library::item_message;
 pub(crate) struct Older {
     pub(crate) loading: bool,
     pub(crate) exhausted: bool,
+    pub(crate) whole: bool,
 }
 
 pub(crate) struct Switcher {
@@ -206,7 +212,8 @@ pub struct MissiveApp {
     pub(crate) drafts: HashMap<String, String>,
     pub(crate) thread_gen: HashMap<String, u64>,
     pub(crate) loading_threads: std::collections::HashSet<String>,
-    pub(crate) buffered_live: HashMap<String, Vec<Message>>,
+    pub(crate) buffered_live: HashMap<String, Vec<message_store::Buffered>>,
+    pub(crate) sync: sync::Sync,
     pub(crate) pending_scroll: Option<(String, String)>,
     pub(crate) popout_active: HashMap<String, bool>,
     pub(crate) media_queue: std::cell::RefCell<MediaQueue>,
@@ -293,18 +300,27 @@ impl MissiveApp {
                 .placeholder(t!("app.pin.placeholder"))
         });
 
+        let weak = cx.weak_entity();
         let subscriptions = vec![
             cx.on_app_quit(|this, cx| {
                 this.persist_drafts_now(cx);
                 this.flush_settings_now();
                 this.rescue_unsent_texts(cx);
+                this.stop_bridge();
                 async {}
+            }),
+            cx.on_release(|this, _| this.stop_bridge()),
+            cx.on_system_wake(move |cx| {
+                let _ = weak.update(cx, |this, cx| this.wake(cx));
             }),
             cx.observe(&scroller, |this, _, cx| this.maybe_load_older(cx)),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
                 if this.window_active {
                     this.mark_read(cx);
+                    if let Some(thread_id) = this.selected.clone() {
+                        this.catch_up_thread(&thread_id, false, cx);
+                    }
                 }
                 this.report_activity(cx);
             }),
@@ -390,6 +406,7 @@ impl MissiveApp {
             thread_gen: HashMap::new(),
             loading_threads: std::collections::HashSet::new(),
             buffered_live: HashMap::new(),
+            sync: Default::default(),
             pending_scroll: None,
             popout_active: HashMap::new(),
             media_queue: std::cell::RefCell::new(MediaQueue::default()),
@@ -433,6 +450,7 @@ impl MissiveApp {
             _event_task: None,
         };
 
+        app.date_unread_marks();
         app.start_bridge(cx);
         app.start_system(clicks_rx, window, cx);
         app.prune_outgoing(cx);
@@ -469,8 +487,15 @@ impl MissiveApp {
         Ok(())
     }
 
+    fn stop_bridge(&mut self) {
+        if let Some(bridge) = self.bridge.take() {
+            bridge.shutdown();
+        }
+    }
+
     fn on_bridge_exited(&mut self, exit: BridgeExit, cx: &mut Context<Self>) {
         self.bridge = None;
+        self.forget_e2ee_link();
         match self.bridge_restarts.next_delay(Instant::now()) {
             Some(delay) => {
                 eprintln!("[app] bridge exited, restarting in {} s", delay.as_secs());
@@ -529,7 +554,8 @@ impl MissiveApp {
                     Ok(status) if status.logged_in => {
                         this.user = status.user;
                         this.screen = Screen::Main;
-                        this.connect(cx);
+                        this.connect(false, cx);
+                        this.catch_up_displayed(cx);
                     }
                     Ok(_) => this.screen = Screen::Login,
                     Err(err) if bridge_stopped(&err) => {}
@@ -541,17 +567,20 @@ impl MissiveApp {
         .detach();
     }
 
-    fn connect(&mut self, cx: &mut Context<Self>) {
+    fn connect(&mut self, then_wake: bool, cx: &mut Context<Self>) {
         let Some(bridge) = self.bridge() else { return };
         self.link = Link::Connecting;
         cx.spawn(async move |this, cx| {
-            if let Err(err) = bridge.request("connect", json!({})).await {
-                let _ = this.update(cx, |this, cx| {
+            let connected = bridge.request("connect", json!({})).await;
+            let _ = this.update(cx, |this, cx| match connected {
+                Ok(_) if then_wake => this.wake(cx),
+                Ok(_) => {}
+                Err(err) => {
                     this.link = Link::Error;
                     this.link_detail = Some(format!("{err:#}").into());
                     cx.notify();
-                });
-            }
+                }
+            });
         })
         .detach();
         self.load_threads(cx);
@@ -559,13 +588,15 @@ impl MissiveApp {
 
     fn load_threads(&mut self, cx: &mut Context<Self>) {
         let Some(bridge) = self.bridge() else { return };
+        let request = self.sync.requests.begin();
         cx.spawn(async move |this, cx| {
             let threads = bridge
                 .call::<Vec<Thread>>("threads", json!({ "limit": 500 }))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match threads {
-                    Ok(threads) => {
+                    Ok(mut threads) => {
+                        this.sync.requests.merge(request, &mut threads);
                         this.threads = threads;
                         this.sort_threads();
                         if !this.prefetched && !this.threads.is_empty() {
@@ -583,6 +614,7 @@ impl MissiveApp {
                     }
                     Err(err) => this.set_error(err),
                 }
+                this.sync.requests.finish();
                 cx.notify();
             });
         })
@@ -628,7 +660,7 @@ impl MissiveApp {
                     Ok(result) => {
                         this.user = Some(result.user);
                         this.screen = Screen::Main;
-                        this.connect(cx);
+                        this.connect(false, cx);
                     }
                     Err(err) => this.login_error = Some(format!("{err:#}").into()),
                 }
@@ -660,6 +692,15 @@ impl MissiveApp {
                 if !was_online && self.link == Link::Online {
                     self.flush_offline_queue(cx);
                 }
+                if self.link == Link::Online {
+                    self.catch_up_displayed(cx);
+                }
+            }
+            "e2ee_connection" => {
+                let Some(conn) = decode_event::<E2eeConnectionEvent>(&name, data) else {
+                    return false;
+                };
+                self.on_e2ee_connection(conn, cx);
             }
             "ready" => {
                 if let Some(ready) = decode_event::<ReadyEvent>(&name, data) {
@@ -674,6 +715,7 @@ impl MissiveApp {
                 self.flush_offline_queue(cx);
                 self.forget_failed_media();
                 self.load_threads(cx);
+                self.catch_up_displayed(cx);
                 self.load_history_status(cx);
             }
             "threads" => {
@@ -699,6 +741,7 @@ impl MissiveApp {
                         if self.popout_active.contains_key(&thread.id) {
                             self.messages.touch(&thread.id);
                         }
+                        self.sync.requests.record(&thread.id, Some(&thread));
                         self.upsert_thread(thread);
                     }
                     self.sort_threads();
@@ -711,6 +754,7 @@ impl MissiveApp {
                 let Some(removed) = decode_event::<ThreadRemovedEvent>(&name, data) else {
                     return false;
                 };
+                self.sync.requests.record(&removed.thread_id, None);
                 self.threads.retain(|thread| thread.id != removed.thread_id);
                 self.messages.remove(&removed.thread_id);
                 if self.selected.as_deref() == Some(removed.thread_id.as_str()) {
@@ -727,6 +771,12 @@ impl MissiveApp {
                 let Some(message) = decode_event::<Message>(&name, data) else {
                     return false;
                 };
+                if self.loading_threads.contains(&message.thread_id) {
+                    self.buffered_live
+                        .entry(message.thread_id.clone())
+                        .or_default()
+                        .push(Buffered::Updated(message.clone()));
+                }
                 self.on_message_updated(message, cx);
             }
             "export_progress" | "save_media_progress" => {
@@ -743,6 +793,12 @@ impl MissiveApp {
                 let Some(removed) = decode_event::<MessageRemovedEvent>(&name, data) else {
                     return false;
                 };
+                if self.loading_threads.contains(&removed.thread_id) {
+                    self.buffered_live
+                        .entry(removed.thread_id.clone())
+                        .or_default()
+                        .push(Buffered::Removed(removed.message_id.clone()));
+                }
                 self.on_message_removed(&removed.thread_id, &removed.message_id, cx);
                 return false;
             }
@@ -750,7 +806,10 @@ impl MissiveApp {
                 let Some(backfill) = decode_event::<BackfillEvent>(&name, data) else {
                     return false;
                 };
-                self.on_backfill(backfill, cx);
+                if backfill.missed {
+                    self.collect_missed(&backfill.messages, cx);
+                }
+                self.on_backfill(backfill, false, cx);
             }
             "presence" => {
                 let Some(presence) = decode_event::<PresenceEvent>(&name, data) else {
@@ -838,6 +897,7 @@ impl MissiveApp {
                 self.popout_active.insert(thread_id.to_string(), active);
                 if active {
                     self.auto_mark_read(thread_id, cx);
+                    self.catch_up_thread(thread_id, false, cx);
                 }
             }
             None => {
@@ -863,6 +923,7 @@ impl MissiveApp {
         }
         self.planner = planner::Planner::default();
         self.settings.locally_unread.clear();
+        self.settings.locally_unread_at.clear();
         self.settings.locally_archived.clear();
         self.settings.priority_threads.clear();
         for folder in &mut self.settings.folders {
@@ -901,6 +962,7 @@ impl MissiveApp {
         self.search_query.clear();
         self.buffered_live.clear();
         self.loading_threads.clear();
+        self.sync = Default::default();
         self.pending_scroll = None;
         self.typing_sent = None;
         self.info_open = false;
@@ -927,7 +989,7 @@ impl MissiveApp {
             .sort_by_key(|thread| std::cmp::Reverse(thread.last_activity_ms));
     }
 
-    fn notify_message(&self, message: &Message, is_selected: bool, cx: &mut Context<Self>) {
+    fn notify_message(&mut self, message: &Message, is_selected: bool, cx: &mut Context<Self>) {
         if !self.settings.notifications
             || message.is_outgoing
             || self.is_thread_in_view(&message.thread_id, is_selected)
@@ -938,6 +1000,18 @@ impl MissiveApp {
         if !self.should_notify(message, thread) {
             return;
         }
+        self.show_notification(self.message_notification(message), cx);
+        self.note_announced(message);
+    }
+
+    fn show_notification(&self, notification: Notification, cx: &mut Context<Self>) {
+        let clicks = self.clicks.clone();
+        cx.background_spawn(async move { notifications::show(notification, clicks) })
+            .detach();
+    }
+
+    fn message_notification(&self, message: &Message) -> Notification {
+        let thread = self.threads.iter().find(|t| t.id == message.thread_id);
         let (title, is_group) = match thread {
             Some(thread) => (thread.name.clone(), thread.is_group),
             None if !message.sender_name.is_empty() => (message.sender_name.clone(), false),
@@ -960,14 +1034,11 @@ impl MissiveApp {
         } else {
             text
         };
-        let notification = Notification {
+        Notification {
             title,
             body,
             thread_id: message.thread_id.clone(),
-        };
-        let clicks = self.clicks.clone();
-        cx.background_spawn(async move { notifications::show(notification, clicks) })
-            .detach();
+        }
     }
 
     fn notify_reaction(&self, reaction: ReactionAddedEvent, cx: &mut Context<Self>) {
@@ -1024,32 +1095,44 @@ impl MissiveApp {
     }
 
     pub(crate) fn is_thread_in_view(&self, thread_id: &str, is_selected: bool) -> bool {
-        (self.window_active && is_selected)
-            || self.popout_active.get(thread_id).copied().unwrap_or(false)
+        in_view(self.window_active, is_selected, self.is_popout_active(thread_id))
     }
 
-    fn on_backfill(&mut self, backfill: BackfillEvent, cx: &mut Context<Self>) {
+    fn is_popout_active(&self, thread_id: &str) -> bool {
+        self.popout_active.get(thread_id).copied().unwrap_or(false)
+    }
+
+    fn on_backfill(&mut self, backfill: BackfillEvent, latest: bool, cx: &mut Context<Self>) {
         let thread_id = backfill.thread_id;
         if self.loading_threads.contains(&thread_id) {
             self.buffered_live
                 .entry(thread_id)
                 .or_default()
-                .extend(backfill.messages);
+                .extend(backfill.messages.into_iter().map(Buffered::Received));
             return;
         }
         let is_selected = self.selected.as_deref() == Some(thread_id.as_str());
-        let Some(list) = self.messages.get_mut(&thread_id) else {
+        let Some(list) = self.messages.get(&thread_id) else {
             return;
         };
-        let known: std::collections::HashSet<String> = list.iter().map(|m| m.id.clone()).collect();
-        let oldest = list.first().map(|m| m.timestamp_ms).unwrap_or(i64::MAX);
-        let (mut older, mut newer): (Vec<Message>, Vec<Message>) = backfill
-            .messages
-            .into_iter()
-            .filter(|m| !known.contains(&m.id))
-            .partition(|m| m.timestamp_ms <= oldest);
+        let whole = latest || self.older.get(&thread_id).is_some_and(|older| older.whole);
+        let Backfill {
+            echoes,
+            changed,
+            mut older,
+            newer,
+            skipped,
+        } = message_store::sort_backfill(list, backfill.messages, whole);
+        for echo in echoes {
+            self.confirm_echo(&echo, cx);
+        }
+        for message in changed {
+            self.on_message_updated(message, cx);
+        }
+        if skipped && let Some(state) = self.older.get_mut(&thread_id) {
+            state.exhausted = false;
+        }
         if !newer.is_empty() {
-            newer.sort_by_key(|m| m.timestamp_ms);
             let newest = newer.last().cloned();
             for message in newer {
                 self.insert_message_sorted(message, is_selected, cx);
@@ -1057,12 +1140,12 @@ impl MissiveApp {
             let is_last = newest.as_ref().is_some_and(|newest| {
                 self.messages
                     .get(&thread_id)
-                    .and_then(|list| list.last())
+                    .and_then(|list| message_store::newest(list))
                     .is_some_and(|last| last.id == newest.id)
             });
             if let (true, Some(newest)) = (is_last, newest) {
                 if let Some(thread) = self.threads.iter_mut().find(|t| t.id == thread_id) {
-                    thread.snippet = preview(&newest);
+                    set_snippet(thread, &newest);
                     thread.last_activity_ms = thread.last_activity_ms.max(newest.timestamp_ms);
                 }
                 self.sort_threads();
@@ -1077,7 +1160,6 @@ impl MissiveApp {
         let Some(list) = self.messages.get_mut(&thread_id) else {
             return;
         };
-        older.sort_by_key(|m| m.timestamp_ms);
         let count = older.len();
         older.append(list);
         *list = older;
@@ -1106,13 +1188,16 @@ impl MissiveApp {
         let receipts = self.settings.send_read_receipts;
 
         if let Some(thread) = self.threads.iter_mut().find(|t| t.id == message.thread_id) {
-            thread.snippet = preview(&message);
+            set_snippet(thread, &message);
             thread.last_activity_ms = thread.last_activity_ms.max(message.timestamp_ms);
             if !message.is_outgoing && (!in_view || !receipts) {
                 thread.unread_count += 1;
             }
         }
         self.sort_threads();
+        if message.is_outgoing {
+            self.on_answered(&message.thread_id, message.timestamp_ms);
+        }
 
         if self.confirm_echo(&message, cx) {
             return;
@@ -1121,7 +1206,7 @@ impl MissiveApp {
             self.buffered_live
                 .entry(message.thread_id.clone())
                 .or_default()
-                .push(message);
+                .push(Buffered::Received(message));
             return;
         }
         let message_thread = message.thread_id.clone();
@@ -1142,8 +1227,7 @@ impl MissiveApp {
         if list.iter().any(|existing| existing.id == message.id) {
             return false;
         }
-        let position =
-            list.partition_point(|existing| existing.timestamp_ms <= message.timestamp_ms);
+        let position = message_store::sorted_position(list, message.timestamp_ms);
         let appended = position == list.len();
         list.insert(position, message);
         if is_selected {
@@ -1225,11 +1309,12 @@ impl MissiveApp {
                         for generation in this.thread_gen.values_mut() {
                             *generation += 1;
                         }
-                        if let Some(thread_id) = this.selected.clone() {
+                        this.sync.failed.clear();
+                        if this.selected.is_some() {
                             this.scroller
                                 .update(cx, |scroller, cx| scroller.reset(0, cx));
-                            this.load_messages(thread_id, cx);
                         }
+                        this.catch_up_displayed(cx);
                         this.load_threads(cx);
                     }
                     Err(err) => this.pin_error = Some(pin_error_message(&err).into()),
@@ -1261,7 +1346,11 @@ impl MissiveApp {
                 && let Some(thread) = self.threads.iter_mut().find(|t| t.id == message.thread_id)
             {
                 thread.snippet = snippet;
+                thread.snippet_deleted = message.deleted;
             }
+            let Some(message) = message_store::replacement(&list[index], message) else {
+                return;
+            };
             list[index] = message;
             if is_selected {
                 self.scroller.update(cx, |scroller, cx| {
@@ -1303,6 +1392,7 @@ impl MissiveApp {
         cx: &mut Context<Self>,
     ) {
         if self.selected.as_deref() == Some(thread_id.as_str()) {
+            self.catch_up_thread(&thread_id, true, cx);
             return;
         }
         self.close_planner_dialogs(cx);
@@ -1340,6 +1430,7 @@ impl MissiveApp {
         self.scroller
             .update(cx, |scroller, cx| scroller.reset(cached.unwrap_or(0), cx));
         if cached.is_none() {
+            self.sync.failed.remove(&thread_id);
             self.load_messages(thread_id, cx);
         } else {
             self.refresh_messages(thread_id, cx);
@@ -1388,24 +1479,23 @@ impl MissiveApp {
             let result = bridge
                 .call::<Vec<Message>>(
                     "messages",
-                    json!({ "thread_id": thread_id, "limit": 80, "fetch_missing": fetch_missing }),
+                    json!({ "thread_id": thread_id, "limit": LOADED_MESSAGES, "fetch_missing": fetch_missing }),
                 )
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.loading_threads.remove(&thread_id);
                 let buffered = this.buffered_live.remove(&thread_id).unwrap_or_default();
                 if this.generation(&thread_id) != generation {
+                    this.reload_later(&thread_id, cx);
                     return;
                 }
                 let catch_up = !fetch_missing && result.is_ok();
                 match result {
                     Ok(mut messages) => {
-                        for live in buffered {
-                            if !messages.iter().any(|m| m.id == live.id) {
-                                messages.push(live);
-                            }
-                        }
-                        messages.sort_by_key(|message| message.timestamp_ms);
+                        this.sync.failed.remove(&thread_id);
+                        let whole = messages.len() < LOADED_MESSAGES;
+                        this.older.entry(thread_id.clone()).or_default().whole = whole;
+                        message_store::replay(&mut messages, buffered, whole);
                         let count = messages.len();
                         let target = this
                             .pending_scroll
@@ -1432,7 +1522,11 @@ impl MissiveApp {
                             }
                         }
                     }
-                    Err(err) => this.set_error(err),
+                    Err(err) => {
+                        if !this.reload_later(&thread_id, cx) {
+                            this.set_error(err);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -1442,11 +1536,12 @@ impl MissiveApp {
 
     fn refresh_messages(&mut self, thread_id: String, cx: &mut Context<Self>) {
         let Some(bridge) = self.bridge() else { return };
+        self.note_refresh(&thread_id);
         let limit = self
             .messages
             .get(&thread_id)
             .map_or(1, Vec::len)
-            .clamp(1, 80);
+            .clamp(1, LOADED_MESSAGES);
         cx.spawn(async move |this, cx| {
             let result = bridge
                 .call::<Vec<Message>>(
@@ -1456,7 +1551,12 @@ impl MissiveApp {
                 .await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok(messages) if !messages.is_empty() => {
-                    this.on_backfill(BackfillEvent { thread_id, messages }, cx);
+                    let backfill = BackfillEvent {
+                        thread_id,
+                        messages,
+                        missed: false,
+                    };
+                    this.on_backfill(backfill, true, cx);
                     cx.notify();
                 }
                 Ok(_) => {}
@@ -1473,7 +1573,14 @@ impl MissiveApp {
     }
 
     pub(crate) fn auto_mark_read(&mut self, thread_id: &str, cx: &mut Context<Self>) {
-        if self.settings.send_read_receipts {
+        let is_selected = self.selected.as_deref() == Some(thread_id);
+        if should_auto_read(
+            self.settings.send_read_receipts,
+            self.window_active,
+            is_selected,
+            self.is_popout_active(thread_id),
+            self.is_kept_unread(thread_id),
+        ) {
             self.mark_thread_read(thread_id, cx);
         }
     }
@@ -1614,13 +1721,19 @@ impl MissiveApp {
         if thread.unread_count == 0 && already_sent {
             return;
         }
-        self.read_sent.insert(thread_id.clone(), activity);
         thread.unread_count = 0;
         let Some(bridge) = self.bridge() else { return };
-        cx.background_spawn(async move {
-            let _ = bridge
+        self.read_sent.insert(thread_id.clone(), activity);
+        cx.spawn(async move |this, cx| {
+            let marked = bridge
                 .request("mark_read", json!({ "thread_id": thread_id }))
                 .await;
+            if let Err(err) = marked {
+                eprintln!("[app] mark_read failed: {err}");
+                let _ = this.update(cx, |this, _| {
+                    forget_read(&mut this.read_sent, &thread_id, activity)
+                });
+            }
         })
         .detach();
     }
@@ -1873,9 +1986,35 @@ fn error_text(err: &anyhow::Error) -> String {
     }
 }
 
+fn in_view(window_active: bool, is_selected: bool, popout_active: bool) -> bool {
+    (window_active && is_selected) || popout_active
+}
+
+fn should_auto_read(
+    receipts: bool,
+    window_active: bool,
+    is_selected: bool,
+    popout_active: bool,
+    kept_unread: bool,
+) -> bool {
+    receipts && !kept_unread && in_view(window_active, is_selected, popout_active)
+}
+
 fn snippet_after_update(list: &[Message], updated: &Message) -> Option<String> {
-    let newest = list.last().is_some_and(|last| last.id == updated.id);
-    (newest && updated.deleted).then(|| preview(updated))
+    let newest = message_store::newest(list).filter(|newest| newest.id == updated.id)?;
+    let changed = updated.deleted || updated.edited || preview(newest) != preview(updated);
+    changed.then(|| preview(updated))
+}
+
+pub(crate) fn set_snippet(thread: &mut Thread, message: &Message) {
+    thread.snippet = preview(message);
+    thread.snippet_deleted = message.deleted;
+}
+
+fn forget_read(read_sent: &mut HashMap<String, i64>, thread_id: &str, activity: i64) {
+    if read_sent.get(thread_id) == Some(&activity) {
+        read_sent.remove(thread_id);
+    }
 }
 
 fn kept_threads<'a>(
@@ -1970,6 +2109,78 @@ mod tests {
         );
         assert_eq!(snippet_after_update(&list, &message("a", true)), None);
         assert_eq!(snippet_after_update(&list, &message("b", false)), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn editing_the_newest_message_updates_the_sidebar() {
+        let message = |id: &str, text: &str, edited: bool| Message {
+            id: id.into(),
+            text: text.into(),
+            edited,
+            ..Message::default()
+        };
+        let list = vec![message("a", "un", false), message("b", "deux", false)];
+        let edited = message("b", "trois", true);
+        assert_eq!(snippet_after_update(&list, &edited).as_deref(), Some("trois"));
+        assert_eq!(
+            snippet_after_update(std::slice::from_ref(&edited), &edited).as_deref(),
+            Some("trois")
+        );
+        assert_eq!(
+            snippet_after_update(&list, &message("b", "déchiffré", false)).as_deref(),
+            Some("déchiffré")
+        );
+        assert_eq!(snippet_after_update(&list, &message("a", "trois", true)), None);
+        assert_eq!(snippet_after_update(&[], &edited), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn an_unsent_bubble_does_not_freeze_the_sidebar() {
+        let message = |id: &str, text: &str, timestamp_ms: i64| Message {
+            id: id.into(),
+            text: text.into(),
+            timestamp_ms,
+            ..Message::default()
+        };
+        let edited = message("b", "trois", 20);
+        let failed = vec![message("b", "deux", 20), message("local-1", "raté", 10)];
+        assert_eq!(snippet_after_update(&failed, &edited).as_deref(), Some("trois"));
+        let pending = vec![message("b", "deux", 20), message("local-1", "en route", 30)];
+        assert_eq!(snippet_after_update(&pending, &edited), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_thread_is_read_only_when_it_is_really_shown() {
+        assert!(should_auto_read(true, true, true, false, false));
+        assert!(should_auto_read(true, false, false, true, false));
+        assert!(!should_auto_read(true, false, true, false, false));
+        assert!(!should_auto_read(true, true, false, false, false));
+        assert!(!should_auto_read(false, true, true, true, false));
+        assert!(!should_auto_read(true, true, true, true, true));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_new_snippet_drops_the_removed_label() {
+        let mut thread: Thread = serde_json::from_value(json!({
+            "id": "t", "name": "t", "last_activity_ms": 1, "snippet_deleted": true,
+        }))
+        .unwrap();
+        let message = Message {
+            text: "bonjour".into(),
+            ..Message::default()
+        };
+        set_snippet(&mut thread, &message);
+        assert_eq!(thread.snippet, "bonjour");
+        assert!(!thread.snippet_deleted);
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_failed_read_mark_is_forgotten_unless_a_newer_one_was_sent() {
+        let mut read_sent = HashMap::from([("t".to_string(), 10)]);
+        forget_read(&mut read_sent, "t", 5);
+        assert_eq!(read_sent.get("t"), Some(&10));
+        forget_read(&mut read_sent, "t", 10);
+        assert!(read_sent.is_empty());
     }
 
     #[::core::prelude::v1::test]

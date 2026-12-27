@@ -73,10 +73,7 @@ impl Popout {
             ),
         ];
         let snapshot = Self::snapshot(&app, &thread_id, cx);
-        if count == 0 {
-            let id = thread_id.clone();
-            app.update(cx, |app, cx| app.load_messages(id, cx));
-        }
+        app.update(cx, |app, cx| app.catch_up_thread(&thread_id, true, cx));
         composer.update(cx, |input, cx| input.focus(window, cx));
         Self {
             app,
@@ -116,11 +113,8 @@ impl Popout {
         let before = std::mem::replace(&mut self.last_seen, now.clone());
         if !now.exists {
             let thread_id = self.thread_id.clone();
-            let loading = self.app.read(cx).loading_threads.contains(&thread_id);
-            if !loading {
-                self.app
-                    .update(cx, |app, cx| app.load_messages(thread_id, cx));
-            }
+            self.app
+                .update(cx, |app, cx| app.catch_up_thread(&thread_id, false, cx));
         }
         let in_sync =
             self.scroller.read(cx).item_count() == before.ids.len() && !before.ids.is_empty();

@@ -253,15 +253,22 @@ pub struct Bridge {
 }
 
 struct Inner {
-    writer: std_mpsc::Sender<(u64, String)>,
+    writer: Mutex<Option<std_mpsc::Sender<(u64, String)>>>,
     child: Arc<Mutex<Child>>,
     next_id: AtomicU64,
     pending: Pending,
 }
 
+impl Inner {
+    fn stop(&self, patience: Duration) -> Option<i32> {
+        drop(lock(&self.writer).take());
+        wait_for_exit(&self.child, patience)
+    }
+}
+
 impl Drop for Inner {
     fn drop(&mut self) {
-        let _ = lock(&self.child).kill();
+        self.stop(EXIT_WAIT);
     }
 }
 
@@ -409,7 +416,7 @@ impl Bridge {
             .spawn()
             .with_context(|| format!("failed to start {}", options.executable.display()))?;
 
-        let mut stdin = child.stdin.take().context("bridge stdin")?;
+        let stdin = child.stdin.take().context("bridge stdin")?;
         let stdout = child.stdout.take().context("bridge stdout")?;
         let stderr = child.stderr.take().context("bridge stderr")?;
         let child = Arc::new(Mutex::new(child));
@@ -445,18 +452,7 @@ impl Bridge {
                 });
             })?;
 
-        let (writer, writer_rx) = std_mpsc::channel::<(u64, String)>();
-        let writer_pending = pending.clone();
-        thread::Builder::new()
-            .name("bridge-stdin".into())
-            .spawn(move || {
-                for (id, line) in writer_rx {
-                    let written = writeln!(stdin, "{line}").and_then(|_| stdin.flush());
-                    if written.is_err() {
-                        lock(&writer_pending).fail(id);
-                    }
-                }
-            })?;
+        let writer = spawn_writer(stdin, pending.clone())?;
 
         let reaper_pending: Weak<Mutex<PendingTable>> = Arc::downgrade(&pending);
         thread::Builder::new()
@@ -474,7 +470,7 @@ impl Bridge {
         Ok((
             Self {
                 inner: Arc::new(Inner {
-                    writer,
+                    writer: Mutex::new(Some(writer)),
                     child,
                     next_id: AtomicU64::new(1),
                     pending,
@@ -489,7 +485,10 @@ impl Bridge {
         let receiver = register(&self.inner.pending, id, cmd, Instant::now());
 
         let line = json!({ "id": id, "cmd": cmd, "params": params }).to_string();
-        if self.inner.writer.send((id, line)).is_err() {
+        let sent = lock(&self.inner.writer)
+            .as_ref()
+            .is_some_and(|writer| writer.send((id, line)).is_ok());
+        if !sent {
             lock(&self.inner.pending).remove(id);
             return Err(BridgeError::stopped(cmd).into());
         }
@@ -509,6 +508,29 @@ impl Bridge {
         let value = self.request(cmd, params).await?;
         serde_json::from_value(value).with_context(|| format!("unexpected `{cmd}` result"))
     }
+
+    pub fn shutdown(&self) {
+        let code = self.inner.stop(EXIT_WAIT);
+        eprintln!("[app] bridge stopped with code {code:?}");
+    }
+}
+
+fn spawn_writer(
+    mut stdin: impl Write + Send + 'static,
+    pending: Pending,
+) -> Result<std_mpsc::Sender<(u64, String)>> {
+    let (writer, lines) = std_mpsc::channel::<(u64, String)>();
+    thread::Builder::new()
+        .name("bridge-stdin".into())
+        .spawn(move || {
+            for (id, line) in lines {
+                let written = writeln!(stdin, "{line}").and_then(|_| stdin.flush());
+                if written.is_err() {
+                    lock(&pending).fail(id);
+                }
+            }
+        })?;
+    Ok(writer)
 }
 
 fn register(
@@ -743,6 +765,63 @@ mod tests {
         };
         let child = Mutex::new(command.spawn().unwrap());
         assert_eq!(wait_for_exit(&child, Duration::from_secs(10)), Some(3));
+    }
+
+    fn bridge_over(mut command: Command) -> Bridge {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pending: Pending = Arc::default();
+        let writer = spawn_writer(child.stdin.take().unwrap(), pending.clone()).unwrap();
+        Bridge {
+            inner: Arc::new(Inner {
+                writer: Mutex::new(Some(writer)),
+                child: Arc::new(Mutex::new(child)),
+                next_id: AtomicU64::new(1),
+                pending,
+            }),
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn shutdown_closes_stdin_even_when_tasks_still_hold_the_bridge() {
+        let bridge = bridge_over(if cfg!(windows) {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "more >NUL & exit 7"]);
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.args(["-c", "cat; exit 7"]);
+            command
+        });
+        let held_by_a_task = bridge.clone();
+        assert_eq!(bridge.inner.stop(Duration::from_secs(20)), Some(7));
+        let error = futures::executor::block_on(held_by_a_task.request("status", json!({})))
+            .unwrap_err();
+        assert_eq!(error.downcast_ref::<BridgeError>().unwrap().code, "bridge_stopped");
+        assert_eq!(lock(&held_by_a_task.inner.pending).len(), 0);
+        assert_eq!(held_by_a_task.inner.stop(Duration::ZERO), Some(7));
+    }
+
+    #[::core::prelude::v1::test]
+    fn shutdown_kills_a_bridge_that_ignores_the_end_of_stdin() {
+        let bridge = bridge_over(if cfg!(windows) {
+            let mut command = Command::new("ping");
+            command.args(["-n", "30", "127.0.0.1"]);
+            command
+        } else {
+            let mut command = Command::new("sleep");
+            command.arg("30");
+            command
+        });
+        let started = Instant::now();
+        bridge.inner.stop(Duration::from_millis(200));
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert!(matches!(lock(&bridge.inner.child).try_wait(), Ok(Some(_))));
     }
 
     #[::core::prelude::v1::test]

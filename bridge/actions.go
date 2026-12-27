@@ -342,7 +342,7 @@ func (b *MetaBackend) sendMediaE2EE(ctx context.Context, rec threadRec, file sen
 		return "", newError(CodeInternal, "failed to send encrypted media: %v", err)
 	}
 	b.uploadSentToHistory(chat, messageID, "", consumer, meta)
-	ts := resp.Timestamp.UnixMilli()
+	ts := waMessageTimestamp(messageID, resp.Timestamp)
 	if resp.Timestamp.IsZero() {
 		ts = time.Now().UnixMilli()
 	}
@@ -609,11 +609,7 @@ func (b *MetaBackend) mediaHistoryPage(ctx context.Context, rec threadRec) (prog
 		if err != nil {
 			return false, true
 		}
-		reference := time.Now().Add(historyFutureSlack).UnixMilli()
-		if oldest, ok := b.store.OldestMessage(threadID); ok {
-			reference = oldest.TimestampMS
-		}
-		if _, err := b.fetchHistoryPage(ctx, svc, rec, reference, mediaHistoryArchivePage); err != nil {
+		if _, err := b.fetchArchiveBefore(ctx, svc, rec, b.archiveReference(rec, 0), mediaHistoryArchivePage); err != nil {
 			return false, true
 		}
 		return b.store.MessageCount(threadID) > before, true

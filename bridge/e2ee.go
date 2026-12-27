@@ -26,6 +26,10 @@ const (
 	maxE2EEBackoff      = 10 * time.Minute
 	e2eeWaitTimeout     = 15 * time.Second
 	waDialectSQLite3    = "sqlite3"
+
+	maxE2EEReconnectErrors = 15
+	e2eeDownLimit          = 90 * time.Second
+	e2eeStableTime         = 10 * time.Minute
 )
 
 func (b *MetaBackend) containerLocked(ctx context.Context) (*sqlstore.Container, error) {
@@ -79,6 +83,7 @@ func (b *MetaBackend) stopE2EE() {
 	b.e2ee = nil
 	b.waDevice = nil
 	b.e2eeMu.Unlock()
+	b.e2eeUpMS.Store(0)
 	b.e2eeRetries.Store(0)
 	if cli != nil {
 		cli.Disconnect()
@@ -91,6 +96,7 @@ func (b *MetaBackend) startE2EE(ctx context.Context, client *messagix.Client) {
 		return
 	}
 	b.log.Err(err).Msg("Failed to connect E2EE client")
+	b.emitE2EEConnection(StateDisconnected, "")
 	b.scheduleE2EERetry(ctx, client)
 }
 
@@ -103,8 +109,9 @@ func (b *MetaBackend) scheduleE2EERetry(ctx context.Context, client *messagix.Cl
 	attempt := b.e2eeRetries.Add(1)
 	wait := e2eeBackoff(attempt, rand.Float64())
 	b.log.Info().Dur("retry_in", wait).Int32("attempt", attempt).Msg("Scheduling E2EE reconnect")
+	id := b.e2eeRetryID.Add(1)
 	goSafe(b.log, "e2ee_retry", func() {
-		if !b.sleep(ctx, wait) || !b.isCurrent(client) {
+		if !b.sleep(ctx, wait) || !b.isCurrent(client) || b.e2eeRetryID.Load() != id {
 			return
 		}
 		b.startE2EE(ctx, client)
@@ -128,6 +135,9 @@ func (b *MetaBackend) connectE2EE(ctx context.Context, client *messagix.Client) 
 	defer b.e2eeMu.Unlock()
 	if b.e2ee != nil {
 		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	container, err := b.containerLocked(ctx)
 	if err != nil {
@@ -168,16 +178,93 @@ func (b *MetaBackend) connectE2EE(ctx context.Context, client *messagix.Client) 
 	if err != nil {
 		return fmt.Errorf("failed to prepare E2EE client: %w", err)
 	}
+	capE2EEReconnects(cli)
 	cli.AddEventHandler(func(evt any) {
 		b.handleWAEvent(ctx, client, cli, evt)
 	})
 	b.beginOfflineSync(ctx)
-	if err = cli.Connect(); err != nil {
+	connect := (*whatsmeow.Client).Connect
+	if b.waConnectFn != nil {
+		connect = b.waConnectFn
+	}
+	if err = connect(cli); err != nil {
 		cli.Disconnect()
 		return fmt.Errorf("failed to connect E2EE socket: %w", err)
 	}
 	b.e2ee = cli
 	return nil
+}
+
+func capE2EEReconnects(cli *whatsmeow.Client) {
+	cli.AutoReconnectHook = func(error) bool {
+		cli.AutoReconnectErrors = min(cli.AutoReconnectErrors, maxE2EEReconnectErrors)
+		return true
+	}
+}
+
+func (b *MetaBackend) emitE2EEConnection(state, detail string) {
+	b.out.Emit(EventE2EEConnection, E2EEConnectionEvent{State: state, Detail: redactText(detail)})
+}
+
+func (b *MetaBackend) wakeE2EE(ctx context.Context, client *messagix.Client) {
+	cli := b.currentE2EE()
+	if cli == nil || b.resetOpenE2EE(cli) {
+		return
+	}
+	if b.dropE2EE(cli) {
+		b.startE2EE(ctx, client)
+	}
+}
+
+type waSocket interface {
+	IsConnected() bool
+	ResetConnection()
+}
+
+func (b *MetaBackend) resetOpenE2EE(cli waSocket) (open bool) {
+	if !cli.IsConnected() {
+		return false
+	}
+	if up := b.e2eeUpMS.Load(); up != 0 && time.Now().UnixMilli()-up >= wakeSettleTime.Milliseconds() {
+		cli.ResetConnection()
+	}
+	return true
+}
+
+type e2eeWatch struct {
+	cli       *whatsmeow.Client
+	downSince time.Time
+	limit     time.Duration
+}
+
+func (b *MetaBackend) checkE2EE(ctx context.Context, watch *e2eeWatch, now time.Time) {
+	if up := b.e2eeUpMS.Load(); up != 0 && now.UnixMilli()-up >= e2eeStableTime.Milliseconds() {
+		b.e2eeResets.Store(0)
+		b.forgetFullReconnects()
+	}
+	_, client, connected := b.liveConnection()
+	cli := b.currentE2EE()
+	limit := max(watch.limit, e2eeDownLimit)
+	switch {
+	case cli != nil && cli.IsConnected():
+		*watch = e2eeWatch{}
+	case !connected || cli == nil:
+		*watch = e2eeWatch{limit: limit}
+	case watch.cli != cli:
+		*watch = e2eeWatch{cli: cli, downSince: now, limit: limit}
+	case now.Sub(watch.downSince) > limit:
+		*watch = e2eeWatch{limit: min(2*limit, maxE2EEBackoff)}
+		b.log.Warn().Msg("E2EE socket stayed down, replacing the client")
+		if b.dropE2EE(cli) {
+			b.startE2EE(ctx, client)
+		}
+	}
+}
+
+func (b *MetaBackend) reconnectAfterE2EEFailure(ctx context.Context, cli *whatsmeow.Client, client *messagix.Client, reason string, dropState bool) {
+	if !b.fullReconnect(reason, dropState) {
+		b.restartE2EE(ctx, cli, client)
+	}
 }
 
 func (b *MetaBackend) currentE2EE() *whatsmeow.Client {
@@ -196,11 +283,15 @@ func (b *MetaBackend) resetE2EEDevice(ctx context.Context, cli *whatsmeow.Client
 		b.e2eeMu.Unlock()
 		return
 	}
+	cli.Disconnect()
 	b.e2ee = nil
 	dev := b.waDevice
 	b.waDevice = nil
 	b.e2eeMu.Unlock()
-	cli.Disconnect()
+	b.e2eeUpMS.Store(0)
+	b.lastHeavySync.Store(0)
+	b.heavyRetryMS.Store(0)
+	b.emitE2EEConnection(StateDisconnected, "")
 	if dev != nil {
 		if err := dev.Delete(ctx); err != nil {
 			b.log.Warn().Err(err).Msg("Failed to delete E2EE device")
@@ -226,6 +317,7 @@ func (b *MetaBackend) handleWAEvent(ctx context.Context, client *messagix.Client
 			Stringer("chat", evt.Info.Chat).
 			Bool("unavailable", evt.IsUnavailable).
 			Msg("Received undecryptable E2EE message")
+		b.recoverUndecryptable(evt.Info)
 	case *events.ChatPresence:
 		if evt.Sender.User == b.store.SelfID() {
 			return
@@ -238,15 +330,24 @@ func (b *MetaBackend) handleWAEvent(ctx context.Context, client *messagix.Client
 	case *events.Receipt:
 		b.handleWAReceipt(evt)
 	case *events.Connected:
+		if b.currentE2EE() != cli {
+			cli.Disconnect()
+			return
+		}
 		b.log.Info().Msg("Connected to E2EE socket")
+		b.e2eeUpMS.Store(time.Now().UnixMilli())
 		b.e2eeRetries.Store(0)
 		b.e2eeLogoutRetried.Store(false)
+		b.emitE2EEConnection(StateConnected, "")
 		goSafe(b.log, "e2ee_presence", func() {
 			b.sendActivePresence(ctx, cli)
 			b.subscribePresence(ctx, cli)
 		})
+		goSafe(b.log, "replay_reads", b.replayReads)
 	case *events.OfflineSyncCompleted:
 		b.waOfflineSyncing.Store(false)
+		b.log.Info().Int("count", evt.Count).Msg("Encrypted offline sync completed")
+		b.persist()
 	case *events.Presence:
 		if evt.From.User == "" || evt.From.User == b.store.SelfID() {
 			return
@@ -264,16 +365,26 @@ func (b *MetaBackend) handleWAEvent(ctx context.Context, client *messagix.Client
 		}
 	case *events.Disconnected:
 		b.log.Info().Msg("Disconnected from E2EE socket")
+		b.noteE2EEDown(cli)
+	case *events.KeepAliveTimeout:
+		if time.Since(evt.LastSuccess) > whatsmeow.KeepAliveMaxFailTime {
+			b.log.Info().Int("errors", evt.ErrorCount).Msg("E2EE socket cut after failed keepalives")
+			b.noteE2EEDown(cli)
+		}
 	case *events.CATRefreshError:
 		b.log.Err(evt.Error).Msg("E2EE crypto auth token refresh failed")
-		goSafe(b.log, "full_reconnect", func() { b.fullReconnect("CAT refresh failed") })
+		goSafe(b.log, "full_reconnect", func() {
+			b.reconnectAfterE2EEFailure(ctx, cli, client, "CAT refresh failed", !catFailureKeepsState(evt.Error))
+		})
 	case events.PermanentDisconnect:
 		b.log.Error().Str("reason", evt.PermanentDisconnectDescription()).Msg("E2EE socket permanently disconnected")
 		switch b.classifyE2EEDisconnect(evt) {
 		case e2eeActionReset:
 			goSafe(b.log, "e2ee_reset", func() { b.resetE2EEDevice(ctx, cli, client) })
 		case e2eeActionFullReconnect:
-			goSafe(b.log, "full_reconnect", func() { b.fullReconnect("encrypted socket rejected the session") })
+			goSafe(b.log, "full_reconnect", func() {
+				b.reconnectAfterE2EEFailure(ctx, cli, client, "encrypted socket rejected the session", true)
+			})
 		case e2eeActionGiveUp:
 			goSafe(b.log, "e2ee_give_up", func() {
 				b.giveUpE2EE(cli, "encrypted chats were logged out again; they stay unavailable until the next login")
@@ -317,25 +428,44 @@ func (b *MetaBackend) allowE2EEReset() bool {
 
 func (b *MetaBackend) detachE2EE(cli *whatsmeow.Client) bool {
 	b.e2eeMu.Lock()
+	defer b.e2eeMu.Unlock()
+	cli.Disconnect()
 	current := b.e2ee == cli
 	if current {
 		b.e2ee = nil
 	}
-	b.e2eeMu.Unlock()
-	cli.Disconnect()
 	return current
 }
 
+func (b *MetaBackend) noteE2EEDown(cli *whatsmeow.Client) {
+	b.freezeGapFloors()
+	if b.currentE2EE() == cli {
+		b.e2eeUpMS.Store(0)
+		b.emitE2EEConnection(StateDisconnected, "")
+	}
+}
+
+func (b *MetaBackend) dropE2EE(cli *whatsmeow.Client) bool {
+	if !b.detachE2EE(cli) {
+		return false
+	}
+	b.e2eeUpMS.Store(0)
+	b.freezeGapFloors()
+	b.emitE2EEConnection(StateDisconnected, "")
+	return true
+}
+
 func (b *MetaBackend) restartE2EE(ctx context.Context, cli *whatsmeow.Client, client *messagix.Client) {
-	if b.detachE2EE(cli) {
+	if b.dropE2EE(cli) {
 		b.scheduleE2EERetry(ctx, client)
 	}
 }
 
 func (b *MetaBackend) giveUpE2EE(cli *whatsmeow.Client, detail string) {
 	b.detachE2EE(cli)
+	b.e2eeUpMS.Store(0)
 	b.log.Error().Msg("Encrypted chat connection given up")
-	b.out.Emit(EventConnection, ConnectionEvent{State: StateError, Detail: detail})
+	b.emitE2EEConnection(StateError, detail)
 }
 
 const (
@@ -414,7 +544,8 @@ func (b *MetaBackend) subscribePresence(ctx context.Context, cli *whatsmeow.Clie
 
 func (b *MetaBackend) ensureE2EEThread(chat types.JID) string {
 	threadID := chat.User
-	if b.store.HasThread(threadID) {
+	known, exists := b.store.Thread(threadID)
+	if known.E2EE {
 		return threadID
 	}
 	isGroup := chat.Server == types.GroupServer
@@ -428,6 +559,9 @@ func (b *MetaBackend) ensureE2EEThread(chat types.JID) string {
 			rec.PeerID = threadID
 		}
 	})
+	if !exists {
+		b.requestE2EEThreadList()
+	}
 	return threadID
 }
 
@@ -497,7 +631,7 @@ func (b *MetaBackend) sendE2EE(ctx context.Context, rec threadRec, text string, 
 		return "", err
 	}
 	b.uploadSentToHistory(chatJIDFor(rec), messageID, "", content, meta)
-	ts := sentAt.UnixMilli()
+	ts := waMessageTimestamp(messageID, sentAt)
 	if sentAt.IsZero() {
 		ts = time.Now().UnixMilli()
 	}

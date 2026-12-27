@@ -8,6 +8,36 @@ Les changements notables de Missive sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+### Ajouté
+
+- Une notification signale les messages reçus pendant une mise en veille ou une coupure. Au-delà de
+  trois conversations, une seule notification les résume.
+- Un bouton « Resynchroniser » dans Paramètres > Diagnostic relit la liste et les conversations
+  affichées. Un bouton « Réessayer » apparaît en haut de la fenêtre quand la connexion est en erreur.
+- Une coupure des seules discussions chiffrées s'affiche en haut de la fenêtre.
+
+### Corrigé
+
+- Au réveil de l'ordinateur ou au retour du réseau, Missive se reconnecte et récupère les messages
+  bien plus vite. Une connexion bloquée est remplacée au lieu de rester muette.
+- Il ne reste plus de trou dans une conversation après une longue coupure, même quand beaucoup de
+  messages ont été manqués ou que la récupération a été interrompue.
+- Les conversations chiffrées récupèrent aussi les modifications, suppressions et réactions faites
+  pendant l'absence. Un message d'abord illisible est récupéré peu après.
+- Quand une conversation passe au chiffrement, ses anciens messages restent visibles.
+- Un message supprimé pour vous ne revient plus.
+- Les non-lus correspondent mieux aux messages réellement non lus, y compris après une lecture ou une
+  réponse sur un autre appareil.
+- Une conversation ouverte n'est plus marquée comme lue quand la fenêtre est cachée ou en
+  arrière-plan.
+- L'aperçu dans la liste suit la modification ou la suppression du dernier message.
+- Une conversation archivée qui reçoit un message revient dans la liste principale.
+- Les messages envoyés gardent leur place dans la conversation. Un envoi en échec ne masque plus qui
+  a vu le dernier message.
+- Une conversation dont le chargement échoue se recharge d'elle-même.
+- Quitter Missive ne perd plus les derniers messages reçus, et installer une mise à jour garde vos
+  brouillons.
+
 ## [0.3.4] - 2026-12-12
 
 ### Corrigé

@@ -157,11 +157,14 @@ func (s *Store) RemoveMessage(messageID string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	removed := s.messages[threadID][messageID]
 	delete(s.messages[threadID], messageID)
 	delete(s.msgThread, messageID)
 	delete(s.reactions, messageID)
 	delete(s.reactionsV2, messageID)
 	delete(s.reactionTimes, messageID)
+	delete(s.reactionRemovals, messageID)
+	delete(s.editTimes, messageID)
 	if pollID, ok := s.pollIndex[messageID]; ok {
 		delete(s.pollIndex, messageID)
 		if p := s.polls[pollID]; p != nil && p.MessageID == messageID {
@@ -170,7 +173,43 @@ func (s *Store) RemoveMessage(messageID string) (string, bool) {
 	}
 	if rec := s.threads[threadID]; rec != nil {
 		rec.Pinned = slices.DeleteFunc(rec.Pinned, func(p pinRec) bool { return p.MessageID == messageID })
+		s.dropSnippetLocked(rec, removed)
 	}
+	s.gen++
+	return threadID, true
+}
+
+func (s *Store) dropSnippetLocked(rec *threadRec, removed *Message) {
+	if removed == nil || rec.SnippetMS >= removed.TimestampMS+1000 {
+		return
+	}
+	latest := s.latestMessageLocked(rec.ID)
+	if latest == nil {
+		rec.Snippet, rec.SnippetDeleted, rec.SnippetMS = "", false, 0
+		return
+	}
+	if latest.TimestampMS <= removed.TimestampMS {
+		rec.Snippet, rec.SnippetDeleted, rec.SnippetMS = snippetFor(*latest), latest.Deleted, latest.TimestampMS
+	}
+}
+
+func (s *Store) RefreshSnippet(messageID string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	threadID := s.msgThread[messageID]
+	rec, msg := s.threads[threadID], s.messages[threadID][messageID]
+	if rec == nil || msg == nil {
+		return "", false
+	}
+	latest := s.latestMessageLocked(threadID)
+	if latest.TimestampMS > msg.TimestampMS || rec.SnippetMS >= latest.TimestampMS+1000 {
+		return "", false
+	}
+	text := snippetFor(*latest)
+	if (text == "" && !latest.Deleted) || (text == rec.Snippet && latest.Deleted == rec.SnippetDeleted) {
+		return "", false
+	}
+	rec.Snippet, rec.SnippetDeleted = text, latest.Deleted
 	s.gen++
 	return threadID, true
 }

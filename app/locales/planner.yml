@@ -38,7 +38,17 @@ app:
     bridge_stopped:
       en: "The Messenger bridge has stopped."
       fr: "Le bridge Messenger s'est arrêté."
+  resync:
+    started:
+      en: "Resyncing…"
+      fr: "Resynchronisation…"
   notification:
+    missed_title:
+      en: "Missed messages"
+      fr: "Messages manqués"
+    missed_body:
+      en: "New messages in %{count} conversations"
+      fr: "Nouveaux messages dans %{count} conversations"
     new_message:
       en: "New message"
       fr: "Nouveau message"

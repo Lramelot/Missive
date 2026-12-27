@@ -129,6 +129,7 @@ pub struct Settings {
     pub language: Language,
     pub check_updates: bool,
     pub locally_unread: Vec<String>,
+    pub locally_unread_at: HashMap<String, i64>,
     pub locally_archived: HashMap<String, i64>,
     pub send_read_receipts: bool,
     pub send_typing: bool,
@@ -155,6 +156,7 @@ impl Default for Settings {
             language: Language::Auto,
             check_updates: true,
             locally_unread: Vec::new(),
+            locally_unread_at: HashMap::new(),
             locally_archived: HashMap::new(),
             send_read_receipts: true,
             send_typing: true,
@@ -395,6 +397,13 @@ mod tests {
         assert!(settings.close_to_tray);
         assert!(settings.locally_unread.is_empty());
         assert!(settings.locally_archived.is_empty());
+    }
+
+    #[::core::prelude::v1::test]
+    fn unread_marks_saved_without_a_time_are_still_accepted() {
+        let settings: Settings = serde_json::from_str(r#"{"locally_unread":["t1"]}"#).unwrap();
+        assert_eq!(settings.locally_unread, vec!["t1".to_string()]);
+        assert!(settings.locally_unread_at.is_empty());
     }
 
     #[::core::prelude::v1::test]

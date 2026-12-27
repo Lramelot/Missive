@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -26,63 +27,138 @@ const (
 	firstPageActivityRef  = 9999999999999
 	threadPageDelay       = 500 * time.Millisecond
 	targetInboxThreadSize = 100
-	threadRangeWait       = 20 * time.Second
+	threadRangeWait       = 4 * time.Second
 	heavySyncInterval     = 30 * time.Minute
+	heavySyncRetryDelay   = 2 * time.Minute
+	threadListDelay       = 2 * time.Second
+	threadListInterval    = time.Minute
 )
 
+func (b *MetaBackend) emitReady() {
+	b.out.Emit(EventThreads, ThreadsEvent{Threads: b.store.ListThreads(0)})
+	b.out.Emit(EventReady, ReadyEvent{User: b.currentUser()})
+}
+
 func (b *MetaBackend) syncThreads(ctx context.Context, client *messagix.Client, first bool) {
-	if !b.syncing.CompareAndSwap(false, true) {
-		if first {
-			b.out.Emit(EventThreads, ThreadsEvent{Threads: b.store.ListThreads(0)})
-			b.out.Emit(EventReady, ReadyEvent{User: b.currentUser()})
-		}
+	b.startSync(ctx, client, first, first)
+}
+
+func (b *MetaBackend) startSync(ctx context.Context, client *messagix.Client, first, announce bool) {
+	b.syncMu.Lock()
+	started := b.syncing.CompareAndSwap(false, true)
+	b.syncPending = b.syncPending || !started
+	b.syncPendingFirst = b.syncPendingFirst || first
+	if started {
+		first, b.syncPendingFirst = b.syncPendingFirst, false
+	}
+	b.syncMu.Unlock()
+	if started {
+		b.runSync(ctx, client, first, announce)
+	} else if announce {
+		b.emitReady()
+	}
+}
+
+func (b *MetaBackend) finishSync() {
+	b.syncMu.Lock()
+	pending := b.syncPending
+	b.syncPending = false
+	b.syncing.Store(false)
+	b.syncMu.Unlock()
+	if !pending {
 		return
 	}
-	reload := false
-	defer func() {
-		if reload {
-			goSafe(b.log, "full_reconnect", func() { b.fullReconnect("cached page tokens expired") })
-		}
-	}()
-	defer b.syncing.Store(false)
+	if ctx, client, ok := b.liveConnection(); ok {
+		goSafe(b.log, "sync_threads", func() { b.startSync(ctx, client, false, false) })
+	}
+}
+
+func (b *MetaBackend) runSync(ctx context.Context, client *messagix.Client, first, announce bool) {
+	defer b.finishSync()
 	refreshCtx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
 	expired := b.refreshThreads(refreshCtx, client)
 	cancel()
 	if ctx.Err() != nil || !b.isCurrent(client) {
 		return
 	}
-	if first {
-		b.out.Emit(EventThreads, ThreadsEvent{Threads: b.store.ListThreads(0)})
-		b.out.Emit(EventReady, ReadyEvent{User: b.currentUser()})
+	if announce {
+		b.emitReady()
 	}
-	if expired && b.cachedState.Load() {
-		reload = true
+	b.saveState(client, true)
+	if expired && b.fullReconnect("page tokens expired", true) {
 		return
 	}
-	if first {
+	previousHeavy := b.lastHeavySync.Load()
+	heavy := b.shouldRunHeavySync(first)
+	threads := b.e2eeThreads()
+	if heavy {
+		due := threads
+		if !first && previousHeavy != 0 {
+			due = b.threadsWithNews(threads)
+		}
+		b.runHeavySync(ctx, client, due, previousHeavy)
+		b.refreshExpiringAvatars(ctx)
+	}
+	goSafe(b.log, "stale_catch_up", func() {
+		if b.sleep(ctx, staleCatchUpDelay) {
+			b.catchUpStaleThreads()
+		}
+	})
+	if first && ctx.Err() == nil {
 		b.paginateThreads(ctx, client, syncGroupInbox, maxInboxThreadPages, func() bool {
 			return b.store.ThreadCount() < targetInboxThreadSize
 		})
 		b.paginateE2EEThreads(ctx, client, maxE2EEThreadPages)
-	} else {
-		goSafe(b.log, "stale_catch_up", func() {
-			if sleepCtx(ctx, staleCatchUpDelay) {
-				b.catchUpStaleThreads()
-			}
-		})
+		b.runHeavySync(ctx, client, b.discoveredThreads(threads), previousHeavy)
 	}
-	if !b.shouldRunHeavySync(first) {
+	if heavy && ctx.Err() == nil {
+		b.logThreadSummary(first)
+	}
+}
+
+func (b *MetaBackend) runHeavySync(ctx context.Context, client *messagix.Client, threads []threadRec, previous int64) {
+	stamp := b.lastHeavySync.Load()
+	b.resolveMissingContacts(ctx, client)
+	if !b.historyEnrolled() {
 		return
 	}
-	b.resolveMissingContacts(ctx, client)
-	b.refreshExpiringAvatars(ctx)
-	if b.historyEnrolled() && ctx.Err() == nil {
-		if _, svc, err := b.historyClient(); err == nil {
-			b.applyHistory(ctx, svc, b.e2eeThreads())
-		}
+	_, svc, err := b.historyClient()
+	if err == nil {
+		previous = max(previous, 1)
+		err = b.applyHistory(ctx, svc, threads)
+	}
+	if err != nil && b.lastHeavySync.CompareAndSwap(stamp, previous) {
+		b.heavyRetryMS.Store(time.Now().Add(heavySyncRetryDelay).UnixMilli())
+	}
+}
+
+func (b *MetaBackend) threadsWithNews(threads []threadRec) []threadRec {
+	return slices.DeleteFunc(slices.Clone(threads), func(rec threadRec) bool {
+		_, due := b.historyDue.Load(rec.ID)
+		return !due && b.store.MessageCount(rec.ID) > 0 && !b.needsCatchUp(rec)
+	})
+}
+
+func (b *MetaBackend) discoveredThreads(known []threadRec) []threadRec {
+	return slices.DeleteFunc(b.e2eeThreads(), func(rec threadRec) bool {
+		return slices.ContainsFunc(known, func(k threadRec) bool { return k.ID == rec.ID })
+	})
+}
+
+func (b *MetaBackend) refreshPeriodically() {
+	ctx, client, ok := b.liveConnection()
+	if !ok || !b.syncing.CompareAndSwap(false, true) {
+		return
+	}
+	defer b.finishSync()
+	refreshCtx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
+	expired := b.refreshThreads(refreshCtx, client)
+	cancel()
+	if expired && b.fullReconnect("page tokens expired", true) {
+		return
 	}
 	if ctx.Err() == nil {
-		b.logThreadSummary(first)
+		b.catchUpStaleThreads()
 	}
 }
 
@@ -139,6 +215,32 @@ func (b *MetaBackend) syncE2EEThreadList(ctx context.Context, client *messagix.C
 	return nil
 }
 
+func (b *MetaBackend) requestE2EEThreadList() {
+	if _, _, ok := b.liveConnection(); !ok || !b.threadListAsked.CompareAndSwap(false, true) {
+		return
+	}
+	life, gen := b.lifeCtx(), b.generation()
+	goSafe(b.log, "e2ee_thread_list", func() {
+		since := time.Duration(time.Now().UnixMilli()-b.threadListMS.Load()) * time.Millisecond
+		slept := b.sleep(life, max(threadListDelay, threadListInterval-since))
+		b.threadListAsked.Store(false)
+		ctx, client, ok := b.liveConnection()
+		if !slept || !ok || b.generation() != gen {
+			return
+		}
+		b.threadListMS.Store(time.Now().UnixMilli())
+		ctx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
+		defer cancel()
+		sync := b.threadListFn
+		if sync == nil {
+			sync = b.syncE2EEThreadList
+		}
+		if err := sync(ctx, client); err != nil {
+			b.log.Warn().Err(err).Msg("Failed to sync the list after an unknown encrypted thread")
+		}
+	})
+}
+
 func (b *MetaBackend) paginateE2EEThreads(ctx context.Context, client *messagix.Client, maxPages int) {
 	for page := 0; page < maxPages; page++ {
 		keyStore := client.GetSyncGroupKeyStore(syncGroupE2EE)
@@ -154,6 +256,9 @@ func (b *MetaBackend) paginateE2EEThreads(ctx context.Context, client *messagix.
 		}
 		if tbl != nil {
 			b.handleTable(tbl, modeHistory)
+			if threadListEnded(tbl, syncGroupE2EE) {
+				return
+			}
 		}
 		waitCtx, cancel := context.WithTimeout(ctx, threadRangeWait)
 		err = client.WaitForThreadRange(waitCtx, syncGroupE2EE, gen)
@@ -169,16 +274,25 @@ func (b *MetaBackend) paginateE2EEThreads(ctx context.Context, client *messagix.
 	}
 }
 
+func threadListEnded(tbl *table.LSTable, syncGroup int64) bool {
+	return slices.ContainsFunc(tbl.LSUpsertSyncGroupThreadsRange, func(r *table.LSUpsertSyncGroupThreadsRange) bool {
+		return r.SyncGroup == syncGroup && !r.HasMoreBefore
+	})
+}
+
 func (b *MetaBackend) shouldRunHeavySync(first bool) bool {
 	now := time.Now().UnixMilli()
 	last := b.lastHeavySync.Load()
-	if !first && last != 0 && now-last < heavySyncInterval.Milliseconds() {
+	if !first && (now < b.heavyRetryMS.Load() || last != 0 && now-last < heavySyncInterval.Milliseconds()) {
 		return false
 	}
 	return b.lastHeavySync.CompareAndSwap(last, now)
 }
 
 func (b *MetaBackend) refreshThreads(ctx context.Context, client *messagix.Client) (tokensExpired bool) {
+	if b.refreshFn != nil {
+		return b.refreshFn(ctx, client)
+	}
 	if err := b.syncE2EEThreadList(ctx, client); err != nil {
 		b.log.Warn().Err(err).Msg("Failed to sync encrypted thread list")
 		tokensExpired = errors.Is(err, types.ErrPleaseReloadPage)

@@ -26,7 +26,11 @@ type threadRec struct {
 	Snippet         string          `json:"snippet,omitempty"`
 	LastActivityMS  int64           `json:"last_activity_ms,omitempty"`
 	SnippetMS       int64           `json:"snippet_ms,omitempty"`
+	SnippetDeleted  bool            `json:"snippet_deleted,omitempty"`
 	LastReadMS      int64           `json:"last_read_ms,omitempty"`
+	SentReadMS      int64           `json:"sent_read_ms,omitempty"`
+	PendingReadMS   int64           `json:"pending_read_ms,omitempty"`
+	PendingMetaMS   int64           `json:"pending_meta_ms,omitempty"`
 	MetaReadMS      int64           `json:"meta_read_ms,omitempty"`
 	MarkedReadMS    int64           `json:"marked_read_ms,omitempty"`
 	UnreadCount     int             `json:"unread_count,omitempty"`
@@ -47,6 +51,46 @@ type threadRec struct {
 	EphemeralSeenMS int64           `json:"ephemeral_seen_ms,omitempty"`
 	Left            bool            `json:"left,omitempty"`
 	Leaving         bool            `json:"-"`
+	GapFloorMS      int64           `json:"gap_floor_ms,omitempty"`
+}
+
+func (rec *threadRec) fullyRead() bool {
+	activity := rec.LastActivityMS
+	if rec.E2EE {
+		activity -= activity % 1000
+	}
+	return activity <= rec.LastReadMS
+}
+
+func (rec *threadRec) readUpTo(ms int64) (advanced bool) {
+	if ms < rec.LastReadMS {
+		return false
+	}
+	advanced = ms > rec.LastReadMS
+	rec.LastReadMS, rec.SentReadMS = ms, 0
+	return advanced
+}
+
+func (rec *threadRec) sentUpTo(ms int64) (advanced bool) {
+	if ms <= rec.LastReadMS {
+		return false
+	}
+	rec.LastReadMS, rec.SentReadMS = ms, ms
+	return true
+}
+
+func (rec *threadRec) unreadSince(ms int64) (sure, doubtful bool) {
+	mark := rec.LastReadMS
+	if rec.SentReadMS > 0 && rec.SentReadMS == mark {
+		if rec.E2EE && (ms%1000 == 0 || mark%1000 == 0) {
+			return ms/1000 > mark/1000, ms/1000 == mark/1000
+		}
+		return ms >= mark, false
+	}
+	if rec.E2EE {
+		return ms-ms%1000 > mark, ms > mark && ms-ms%1000 <= mark
+	}
+	return ms > mark, false
 }
 
 func isMuted(muteExpireMS, nowMS int64) bool {
@@ -74,22 +118,25 @@ type mediaRec struct {
 const storeSnapshotVersion = 1
 
 type storeSnapshot struct {
-	Version       int                                     `json:"v,omitempty"`
-	SelfID        string                                  `json:"self_id"`
-	Threads       map[string]*threadRec                   `json:"threads"`
-	Messages      map[string][]Message                    `json:"messages"`
-	Contacts      map[string]*contactRec                  `json:"contacts"`
-	HasMoreBefore map[string]bool                         `json:"has_more_before"`
-	Hybrid        map[int64]int64                         `json:"hybrid"`
-	Media         map[string]*mediaRec                    `json:"media,omitempty"`
-	Nicknames     map[string]map[string]string            `json:"nicknames,omitempty"`
-	Reactions     map[string]map[string]string            `json:"reactions,omitempty"`
-	ReactionsV2   map[string]map[string]reactionAggregate `json:"reactions_v2,omitempty"`
-	ReactionTimes map[string]map[string]int64             `json:"reaction_times,omitempty"`
-	Receipts      map[string]map[string]int64             `json:"receipts,omitempty"`
-	Deliveries    map[string]map[string]int64             `json:"deliveries,omitempty"`
-	Themes        map[string]map[string]int64             `json:"themes,omitempty"`
-	Polls         map[string]*pollRec                     `json:"polls,omitempty"`
+	Version          int                                     `json:"v,omitempty"`
+	SelfID           string                                  `json:"self_id"`
+	Threads          map[string]*threadRec                   `json:"threads"`
+	Messages         map[string][]Message                    `json:"messages"`
+	Contacts         map[string]*contactRec                  `json:"contacts"`
+	HasMoreBefore    map[string]bool                         `json:"has_more_before"`
+	Hybrid           map[int64]int64                         `json:"hybrid"`
+	Media            map[string]*mediaRec                    `json:"media,omitempty"`
+	Nicknames        map[string]map[string]string            `json:"nicknames,omitempty"`
+	Reactions        map[string]map[string]string            `json:"reactions,omitempty"`
+	ReactionsV2      map[string]map[string]reactionAggregate `json:"reactions_v2,omitempty"`
+	ReactionTimes    map[string]map[string]int64             `json:"reaction_times,omitempty"`
+	ReactionRemovals map[string]map[string]int64             `json:"reaction_removals,omitempty"`
+	EditTimes        map[string]int64                        `json:"edit_times,omitempty"`
+	Hidden           []string                                `json:"hidden_messages,omitempty"`
+	Receipts         map[string]map[string]int64             `json:"receipts,omitempty"`
+	Deliveries       map[string]map[string]int64             `json:"deliveries,omitempty"`
+	Themes           map[string]map[string]int64             `json:"themes,omitempty"`
+	Polls            map[string]*pollRec                     `json:"polls,omitempty"`
 }
 
 type reactionAggregate struct {
@@ -99,31 +146,35 @@ type reactionAggregate struct {
 }
 
 type Store struct {
-	saveMu         sync.Mutex
-	mu             sync.RWMutex
-	selfID         string
-	threads        map[string]*threadRec
-	messages       map[string]map[string]*Message
-	msgThread      map[string]string
-	contacts       map[string]*contactRec
-	hasMoreBefore  map[string]bool
-	hybrid         map[int64]int64
-	hybridSeen     map[int64]uint64
-	hybridSeq      uint64
-	media          map[string]*mediaRec
-	nicknames      map[string]map[string]string
-	reactions      map[string]map[string]string
-	reactionsV2    map[string]map[string]reactionAggregate
-	reactionTimes  map[string]map[string]int64
-	receipts       map[string]map[string]int64
-	deliveries     map[string]map[string]int64
-	themeGradients map[string]map[string]int64
-	polls          map[string]*pollRec
-	pollIndex      map[string]string
-	presence       map[string]presenceRec
-	selfName       string
-	gen            uint64
-	savedGen       uint64
+	saveMu           sync.Mutex
+	mu               sync.RWMutex
+	selfID           string
+	threads          map[string]*threadRec
+	messages         map[string]map[string]*Message
+	msgThread        map[string]string
+	contacts         map[string]*contactRec
+	hasMoreBefore    map[string]bool
+	hybrid           map[int64]int64
+	hybridSeen       map[int64]uint64
+	hybridSeq        uint64
+	media            map[string]*mediaRec
+	nicknames        map[string]map[string]string
+	reactions        map[string]map[string]string
+	reactionsV2      map[string]map[string]reactionAggregate
+	reactionTimes    map[string]map[string]int64
+	reactionRemovals map[string]map[string]int64
+	editTimes        map[string]int64
+	hidden           []string
+	gapFreezes       uint64
+	receipts         map[string]map[string]int64
+	deliveries       map[string]map[string]int64
+	themeGradients   map[string]map[string]int64
+	polls            map[string]*pollRec
+	pollIndex        map[string]string
+	presence         map[string]presenceRec
+	selfName         string
+	gen              uint64
+	savedGen         uint64
 }
 
 func (s *Store) SetReadReceipt(threadID, userID string, readMS int64) bool {
@@ -309,6 +360,11 @@ func (s *Store) Nickname(threadID, contactID string) string {
 func (s *Store) SetReaction(messageID, actorID, emoji string, timestampMS int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setReactionLocked(messageID, actorID, emoji, timestampMS)
+}
+
+func (s *Store) setReactionLocked(messageID, actorID, emoji string, timestampMS int64) bool {
+	s.traceReactionRemovalLocked(messageID, actorID, emoji, timestampMS)
 	if s.reactions[messageID][actorID] == emoji {
 		if emoji == "" || timestampMS <= s.reactionTimes[messageID][actorID] {
 			return false
@@ -533,6 +589,9 @@ func (s *Store) reset() {
 	s.reactions = make(map[string]map[string]string)
 	s.reactionsV2 = make(map[string]map[string]reactionAggregate)
 	s.reactionTimes = make(map[string]map[string]int64)
+	s.reactionRemovals = make(map[string]map[string]int64)
+	s.editTimes = make(map[string]int64)
+	s.hidden = nil
 	s.receipts = make(map[string]map[string]int64)
 	s.deliveries = make(map[string]map[string]int64)
 	s.themeGradients = make(map[string]map[string]int64)
@@ -665,15 +724,16 @@ func (s *Store) view(rec *threadRec) Thread {
 	if rec.IsGroup && avatar == "" {
 		memberAvatars = s.memberAvatarsLocked(rec)
 	}
-	snippet, lastActivity := rec.Snippet, rec.LastActivityMS
+	snippet, snippetDeleted, lastActivity := rec.Snippet, rec.SnippetDeleted, rec.LastActivityMS
 	if latest := s.latestMessageLocked(rec.ID); latest != nil {
+		covers := latest.TimestampMS+1000 > lastActivity
 		if latest.TimestampMS > lastActivity {
 			lastActivity = latest.TimestampMS
-			if text := snippetFor(*latest); text != "" {
-				snippet = text
+			if text := snippetFor(*latest); text != "" || latest.Deleted {
+				snippet, snippetDeleted = text, latest.Deleted
 			}
-		} else if snippet == "" {
-			snippet = snippetFor(*latest)
+		} else if snippet == "" && !snippetDeleted {
+			snippet, snippetDeleted = snippetFor(*latest), latest.Deleted && covers
 		}
 	}
 	view := Thread{
@@ -683,7 +743,9 @@ func (s *Store) view(rec *threadRec) Thread {
 		MemberAvatars:  memberAvatars,
 		PeerID:         peer,
 		Snippet:        snippet,
+		SnippetDeleted: snippetDeleted,
 		LastActivityMS: lastActivity,
+		LastReadMS:     rec.LastReadMS,
 		UnreadCount:    rec.UnreadCount,
 		IsGroup:        rec.IsGroup,
 		E2EE:           rec.E2EE,
@@ -706,6 +768,75 @@ func (s *Store) latestMessageLocked(threadID string) *Message {
 		}
 	}
 	return latest
+}
+
+func countsAsUnread(msg *Message) bool {
+	return !msg.IsOutgoing && !msg.System && !msg.Deleted
+}
+
+func (s *Store) ownLatestLocked(rec *threadRec) bool {
+	latest := s.latestMessageLocked(rec.ID)
+	return latest != nil && latest.IsOutgoing && rec.LastActivityMS-latest.TimestampMS < 1000
+}
+
+func (s *Store) recountUnreadLocked(rec *threadRec, advanced bool) {
+	var sentMS int64
+	for _, msg := range s.messages[rec.ID] {
+		if msg.IsOutgoing {
+			sentMS = max(sentMS, msg.TimestampMS)
+		}
+	}
+	latest := s.latestMessageLocked(rec.ID)
+	if (rec.LastReadMS > 0 && sentMS-sentMS%1000 > rec.LastReadMS) || (latest != nil && latest.IsOutgoing) {
+		advanced = rec.sentUpTo(sentMS) || advanced
+	}
+	settled := rec.fullyRead() || s.ownLatestLocked(rec)
+	if rec.LastReadMS == 0 {
+		if settled {
+			rec.UnreadCount = 0
+		}
+		return
+	}
+	sure, doubtful := 0, 0
+	for _, msg := range s.messages[rec.ID] {
+		if !countsAsUnread(msg) {
+			continue
+		}
+		if unread, maybe := rec.unreadSince(msg.TimestampMS); unread {
+			sure++
+		} else if maybe {
+			doubtful++
+		}
+	}
+	switch {
+	case settled && advanced:
+		rec.UnreadCount = sure
+	case settled:
+		rec.UnreadCount = max(sure, min(rec.UnreadCount, doubtful))
+	case advanced:
+		rec.UnreadCount = max(sure, min(rec.UnreadCount, 1))
+	default:
+		rec.UnreadCount = max(rec.UnreadCount, sure)
+	}
+}
+
+func (s *Store) flagActivityUnreadLocked(rec *threadRec) {
+	if rec.UnreadCount == 0 && !rec.fullyRead() && !s.ownLatestLocked(rec) {
+		rec.UnreadCount = 1
+	}
+}
+
+func (s *Store) MarkThreadRead(id string, watermark int64) {
+	s.UpdateThread(id, func(rec *threadRec) {
+		rec.readUpTo(watermark)
+		rec.UnreadCount = 0
+		for _, msg := range s.messages[id] {
+			if countsAsUnread(msg) && msg.TimestampMS > rec.LastReadMS {
+				rec.UnreadCount++
+			}
+		}
+		s.flagActivityUnreadLocked(rec)
+	})
 }
 
 func (s *Store) ThreadView(id string) (Thread, bool) {
@@ -957,6 +1088,11 @@ func (s *Store) PutMessage(msg Message) (prev Message, existed bool) {
 			}
 		}
 	}
+	s.putLocked(msg)
+	return
+}
+
+func (s *Store) putLocked(msg Message) {
 	msgs, ok := s.messages[msg.ThreadID]
 	if !ok {
 		msgs = make(map[string]*Message)
@@ -969,7 +1105,6 @@ func (s *Store) PutMessage(msg Message) (prev Message, existed bool) {
 	msgs[msg.ID] = &stored
 	s.msgThread[msg.ID] = msg.ThreadID
 	s.gen++
-	return
 }
 
 func (s *Store) FindMessage(msgID string) (Message, bool) {
@@ -1075,6 +1210,20 @@ func (s *Store) MessagesNotIn(threadID string, beforeMS int64, known map[string]
 	return out
 }
 
+func (s *Store) CurrentMessages(msgs []Message) []Message {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Message, 0, len(msgs))
+	for _, msg := range msgs {
+		if stored, ok := s.messages[msg.ThreadID][msg.ID]; ok {
+			current := s.decorateLocked(*stored)
+			current.ClientID = msg.ClientID
+			out = append(out, current)
+		}
+	}
+	return out
+}
+
 func (s *Store) MessageCount(threadID string) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1174,22 +1323,25 @@ func cloneNested[K comparable, K2 comparable, V any](m map[K]map[K2]V) map[K]map
 
 func (s *Store) snapshotLocked() storeSnapshot {
 	snap := storeSnapshot{
-		Version:       storeSnapshotVersion,
-		SelfID:        s.selfID,
-		Threads:       make(map[string]*threadRec, len(s.threads)),
-		Messages:      make(map[string][]Message, len(s.messages)),
-		Contacts:      make(map[string]*contactRec, len(s.contacts)),
-		HasMoreBefore: maps.Clone(s.hasMoreBefore),
-		Hybrid:        maps.Clone(s.hybrid),
-		Media:         make(map[string]*mediaRec, len(s.media)),
-		Nicknames:     cloneNested(s.nicknames),
-		Receipts:      cloneNested(s.receipts),
-		Deliveries:    cloneNested(s.deliveries),
-		Themes:        cloneNested(s.themeGradients),
-		Polls:         make(map[string]*pollRec, len(s.polls)),
-		Reactions:     make(map[string]map[string]string),
-		ReactionsV2:   make(map[string]map[string]reactionAggregate),
-		ReactionTimes: make(map[string]map[string]int64),
+		Version:          storeSnapshotVersion,
+		SelfID:           s.selfID,
+		Threads:          make(map[string]*threadRec, len(s.threads)),
+		Messages:         make(map[string][]Message, len(s.messages)),
+		Contacts:         make(map[string]*contactRec, len(s.contacts)),
+		HasMoreBefore:    maps.Clone(s.hasMoreBefore),
+		Hybrid:           maps.Clone(s.hybrid),
+		Media:            make(map[string]*mediaRec, len(s.media)),
+		Nicknames:        cloneNested(s.nicknames),
+		Receipts:         cloneNested(s.receipts),
+		Deliveries:       cloneNested(s.deliveries),
+		Themes:           cloneNested(s.themeGradients),
+		Polls:            make(map[string]*pollRec, len(s.polls)),
+		Reactions:        make(map[string]map[string]string),
+		ReactionsV2:      make(map[string]map[string]reactionAggregate),
+		ReactionTimes:    make(map[string]map[string]int64),
+		ReactionRemovals: make(map[string]map[string]int64),
+		EditTimes:        make(map[string]int64),
+		Hidden:           slices.Clone(s.hidden),
 	}
 	for id, rec := range s.threads {
 		c := *rec
@@ -1226,6 +1378,12 @@ func (s *Store) snapshotLocked() storeSnapshot {
 			}
 			if r := s.reactionTimes[msg.ID]; len(r) > 0 {
 				snap.ReactionTimes[msg.ID] = maps.Clone(r)
+			}
+			if r := s.reactionRemovals[msg.ID]; len(r) > 0 {
+				snap.ReactionRemovals[msg.ID] = maps.Clone(r)
+			}
+			if editMS := s.editTimes[msg.ID]; editMS > 0 {
+				snap.EditTimes[msg.ID] = editMS
 			}
 			if r := s.reactionsV2[msg.ID]; len(r) > 0 {
 				snap.ReactionsV2[msg.ID] = maps.Clone(r)
@@ -1304,6 +1462,8 @@ func (s *Store) TrimThread(threadID string, keep int, retained map[string]bool) 
 		delete(s.reactions, msg.ID)
 		delete(s.reactionsV2, msg.ID)
 		delete(s.reactionTimes, msg.ID)
+		delete(s.reactionRemovals, msg.ID)
+		delete(s.editTimes, msg.ID)
 		for _, att := range msg.Attachments {
 			delete(s.media, mediaKey(msg.ID, att.ID))
 		}
@@ -1438,6 +1598,15 @@ func (s *Store) Load(path string) error {
 			s.reactionTimes[msgID] = r
 		}
 	}
+	for msgID, r := range snap.ReactionRemovals {
+		if len(r) > 0 {
+			s.reactionRemovals[msgID] = r
+		}
+	}
+	for msgID, editMS := range snap.EditTimes {
+		s.editTimes[msgID] = editMS
+	}
+	s.hidden = snap.Hidden
 	s.gen++
 	s.savedGen = s.gen
 	return nil

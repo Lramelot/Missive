@@ -6,7 +6,7 @@ use super::conversation::{COLUMN_GUTTER, COLUMN_WIDTH};
 use super::selectable::{Link, SelectableBody};
 use super::widgets::{avatar, find_urls, format_duration, format_separator};
 use crate::{
-    app::{GifFrames, Media, MissiveApp, Outgoing, describe_attachments},
+    app::{GifFrames, Media, MissiveApp, Outgoing, describe_attachments, is_local},
     model::{Attachment, Mention, Message, Poll, ReadReceipt, ReplyPreview, Thread},
     style::{Palette, with_alpha},
 };
@@ -411,11 +411,7 @@ impl MissiveApp {
         let readers: Vec<&ReadReceipt> = thread
             .read_receipts
             .iter()
-            .filter(|receipt| {
-                receipt.read_ms > 0
-                    && receipt.read_ms >= message.timestamp_ms
-                    && next.is_none_or(|next| receipt.read_ms < next.timestamp_ms)
-            })
+            .filter(|receipt| read_up_to(messages, index, receipt.read_ms))
             .collect();
         let picker_open = self.react_picker.as_deref() == Some(message.id.as_str());
         let menu_open = self
@@ -2034,14 +2030,30 @@ fn is_emoji_only(text: &str) -> bool {
 
 fn is_last_outgoing(messages: &[Message], index: usize) -> bool {
     let counts = |m: &Message| m.is_outgoing && !m.system;
-    messages.get(index).is_some_and(counts) && !messages[index + 1..].iter().any(counts)
+    messages.get(index).is_some_and(|message| {
+        counts(message)
+            && !messages[index + 1..]
+                .iter()
+                .any(|m| counts(m) && (is_local(message) || !is_local(m)))
+    })
+}
+
+fn read_up_to(messages: &[Message], index: usize, read_ms: i64) -> bool {
+    let message = &messages[index];
+    read_ms > 0
+        && !is_local(message)
+        && read_ms >= message.timestamp_ms
+        && messages[index + 1..]
+            .iter()
+            .find(|m| !is_local(m))
+            .is_none_or(|next| read_ms < next.timestamp_ms)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        delivery_label, host_of, is_emoji_only, is_last_outgoing, parse_hex_color, same_run,
-        shorten_url,
+        delivery_label, host_of, is_emoji_only, is_last_outgoing, parse_hex_color, read_up_to,
+        same_run, shorten_url,
     };
     use crate::model::{Message, ReadReceipt};
 
@@ -2065,6 +2077,50 @@ mod tests {
         assert_eq!(found, vec![2]);
         assert!(!is_last_outgoing(&messages, 9));
         assert!(!is_last_outgoing(&[], 0));
+    }
+
+    fn row_at(id: &str, timestamp_ms: i64) -> Message {
+        Message {
+            id: id.into(),
+            timestamp_ms,
+            is_outgoing: true,
+            ..Message::default()
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn an_unsent_bubble_never_takes_the_seen_avatar() {
+        let messages = [
+            row_at("a", 2_000),
+            row_at("b", 5_000),
+            row_at("local-1", 1_000),
+            row_at("local-2", 9_000),
+        ];
+        let seen = |read_ms: i64| -> Vec<usize> {
+            (0..messages.len())
+                .filter(|index| read_up_to(&messages, *index, read_ms))
+                .collect()
+        };
+        assert_eq!(seen(6_000), [1]);
+        assert_eq!(seen(5_000), [1]);
+        assert_eq!(seen(4_999), [0]);
+        assert_eq!(seen(9_500), [1]);
+        assert!(seen(1_500).is_empty());
+        assert!(seen(0).is_empty());
+    }
+
+    #[::core::prelude::v1::test]
+    fn an_unsent_bubble_leaves_the_delivery_status_of_the_last_sent_message() {
+        let messages = [
+            row_at("a", 2_000),
+            row_at("b", 5_000),
+            row_at("local-1", 1_000),
+            row_at("local-2", 9_000),
+        ];
+        let found: Vec<usize> = (0..messages.len())
+            .filter(|index| is_last_outgoing(&messages, *index))
+            .collect();
+        assert_eq!(found, [1, 3]);
     }
 
     fn receipt(read_ms: i64, delivered_ms: Option<i64>) -> ReadReceipt {

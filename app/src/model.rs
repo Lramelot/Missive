@@ -24,6 +24,10 @@ pub struct Thread {
     pub avatar_url: Option<String>,
     #[serde(default)]
     pub snippet: String,
+    #[serde(default)]
+    pub snippet_deleted: bool,
+    #[serde(default)]
+    pub last_read_ms: i64,
     pub last_activity_ms: i64,
     #[serde(default)]
     pub unread_count: u32,
@@ -87,7 +91,7 @@ pub struct UserResult {
     pub is_friend: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Poll {
     pub id: String,
     #[serde(default)]
@@ -98,7 +102,7 @@ pub struct Poll {
     pub total_votes: u32,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct PollOption {
     pub id: String,
     #[serde(default)]
@@ -127,7 +131,7 @@ pub struct MessageRemovedEvent {
     pub message_id: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Reactor {
     pub user_id: String,
     #[serde(default)]
@@ -151,7 +155,7 @@ pub struct Participant {
     pub is_admin: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, serde::Serialize)]
 pub struct Mention {
     pub offset: usize,
     pub length: usize,
@@ -171,7 +175,7 @@ pub struct ReadReceipt {
     pub delivered_ms: Option<i64>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct ReplyPreview {
     pub id: String,
     #[serde(default)]
@@ -208,7 +212,7 @@ pub struct SearchHit {
     pub message: Message,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Reaction {
     pub emoji: String,
     #[serde(default)]
@@ -232,7 +236,7 @@ pub struct HistoryStatus {
     pub restored: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Message {
     pub id: String,
     pub thread_id: String,
@@ -281,7 +285,7 @@ impl Message {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Attachment {
     #[serde(default)]
     pub id: String,
@@ -333,6 +337,13 @@ pub struct ConnectionEvent {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct E2eeConnectionEvent {
+    pub state: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct ThreadsEvent {
     pub threads: Vec<Thread>,
 }
@@ -369,11 +380,35 @@ pub struct BackfillEvent {
     pub thread_id: String,
     #[serde(default, deserialize_with = "nullable_vec")]
     pub messages: Vec<Message>,
+    #[serde(default)]
+    pub missed: bool,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaPage, Message};
+    use super::{BackfillEvent, E2eeConnectionEvent, MediaPage, Message, Thread};
+
+    #[test]
+    fn newer_protocol_fields_are_optional() {
+        let old: Thread =
+            serde_json::from_str(r#"{"id":"t","name":"","last_activity_ms":5}"#).unwrap();
+        assert!(!old.snippet_deleted);
+        assert_eq!(old.last_read_ms, 0);
+        let new: Thread = serde_json::from_str(
+            r#"{"id":"t","name":"","last_activity_ms":5,"snippet_deleted":true,"last_read_ms":4}"#,
+        )
+        .unwrap();
+        assert!(new.snippet_deleted);
+        assert_eq!(new.last_read_ms, 4);
+        let old: BackfillEvent = serde_json::from_str(r#"{"thread_id":"t"}"#).unwrap();
+        assert!(!old.missed);
+        let new: BackfillEvent =
+            serde_json::from_str(r#"{"thread_id":"t","messages":[],"missed":true}"#).unwrap();
+        assert!(new.missed);
+        let state: E2eeConnectionEvent =
+            serde_json::from_str(r#"{"state":"connected"}"#).unwrap();
+        assert_eq!(state.detail, None);
+    }
 
     #[test]
     fn null_lists_deserialize_as_empty() {

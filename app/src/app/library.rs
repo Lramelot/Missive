@@ -774,6 +774,7 @@ impl MissiveApp {
                 return None;
             }
         };
+        self.older.entry(thread_id.to_string()).or_default().whole = page.len() < OLDER_PAGE;
         let (mut older, reached_start) = older_page_additions(
             self.messages.get(thread_id).map(Vec::as_slice).unwrap_or_default(),
             page,

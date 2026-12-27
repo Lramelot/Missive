@@ -4,6 +4,7 @@ use std::sync::mpsc::Sender;
 pub const APP_ID: &str = "Missive.Desktop";
 
 pub const REPLY_SEPARATOR: char = '\u{1f}';
+const SHOW_APP: &str = "show:";
 #[cfg_attr(not(windows), allow(dead_code))]
 const REPLY_INPUT: &str = "reply";
 
@@ -15,6 +16,7 @@ pub struct Notification {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToastAction {
+    Show,
     Open(String),
     Read(String),
     Reply { thread_id: String, text: String },
@@ -22,6 +24,9 @@ pub enum ToastAction {
 
 impl ToastAction {
     pub fn parse(raw: &str) -> Option<Self> {
+        if raw == SHOW_APP {
+            return Some(Self::Show);
+        }
         if let Some(rest) = raw.strip_prefix("reply:") {
             let (thread_id, text) = rest.split_once(REPLY_SEPARATOR)?;
             let text = text.trim();
@@ -72,26 +77,50 @@ fn xml_escape(text: &str) -> String {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn toast_xml(notification: &Notification) -> String {
-    let id = xml_escape(&notification.thread_id);
+fn launch_arguments(notification: &Notification) -> String {
+    if notification.thread_id.is_empty() {
+        SHOW_APP.to_string()
+    } else {
+        format!("open:{}", notification.thread_id)
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn toast_actions(thread_id: &str) -> String {
     format!(
         concat!(
-            "<toast launch=\"open:{id}\">",
-            "<visual><binding template=\"ToastGeneric\">",
-            "<text>{title}</text><text>{body}</text>",
-            "</binding></visual>",
             "<actions>",
             "<input id=\"{input}\" type=\"text\" placeHolderContent=\"{reply_placeholder}\"/>",
             "<action content=\"{send}\" arguments=\"reply:{id}\" hint-inputId=\"{input}\"/>",
             "<action content=\"{mark_read}\" arguments=\"read:{id}\"/>",
             "</actions>",
-            "</toast>"
         ),
-        id = id,
+        id = xml_escape(thread_id),
         input = REPLY_INPUT,
         reply_placeholder = xml_escape(&t!("notifications.toast.reply_placeholder")),
         send = xml_escape(&t!("notifications.toast.send")),
         mark_read = xml_escape(&t!("notifications.toast.mark_read")),
+    )
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn toast_xml(notification: &Notification) -> String {
+    let actions = if notification.thread_id.is_empty() {
+        String::new()
+    } else {
+        toast_actions(&notification.thread_id)
+    };
+    format!(
+        concat!(
+            "<toast launch=\"{launch}\">",
+            "<visual><binding template=\"ToastGeneric\">",
+            "<text>{title}</text><text>{body}</text>",
+            "</binding></visual>",
+            "{actions}",
+            "</toast>"
+        ),
+        launch = xml_escape(&launch_arguments(notification)),
+        actions = actions,
         title = xml_escape(&notification.title),
         body = xml_escape(&truncate(&notification.body, 240)),
     )
@@ -145,7 +174,7 @@ fn show_toast(notification: &Notification, clicks: Sender<String>) -> windows::c
     let document = XmlDocument::new()?;
     document.LoadXml(&HSTRING::from(toast_xml(notification)))?;
     let toast = ToastNotification::CreateToastNotification(&document)?;
-    let fallback = format!("open:{}", notification.thread_id);
+    let fallback = launch_arguments(notification);
     toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
         move |_, args| {
             let args: &Option<IInspectable> = &args;
@@ -259,6 +288,19 @@ mod tests {
             "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&apos;s&lt;/a&gt;"
         );
         assert_eq!(xml_escape("ligne\nsuivante"), "ligne\nsuivante");
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_toast_without_a_thread_only_shows_the_app() {
+        let xml = toast_xml(&Notification {
+            title: "Missive".into(),
+            body: "x".into(),
+            thread_id: String::new(),
+        });
+        assert!(xml.starts_with("<toast launch=\"show:\">"));
+        assert!(!xml.contains("<action"));
+        assert_eq!(activation_message("show:", None), Some("show:".into()));
+        assert_eq!(ToastAction::parse("show:"), Some(ToastAction::Show));
     }
 
     #[::core::prelude::v1::test]

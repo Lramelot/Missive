@@ -33,7 +33,9 @@ At startup the bridge also trims, in the background, `media/thumbs/` and `avatar
 500 MB by deleting the least recently modified files. `media/` itself is never evicted automatically:
 encrypted media may no longer be downloadable from Meta.
 
-The bridge exits cleanly (disconnecting) when stdin reaches EOF.
+The bridge exits cleanly when stdin reaches EOF or on an interrupt/termination signal: it saves its
+state first, then waits at most 1 s for the requests in flight, disconnects and saves again. The app
+should leave it about 3 s before killing it.
 
 ### Data at rest
 
@@ -42,14 +44,19 @@ The bridge exits cleanly (disconnecting) when stdin reaches EOF.
 | `cookies.json` (data dir) | Meta session cookies (`xs`, `c_user`, `datr`, …) | encrypted |
 | `session.json` (data dir) | logged-in user, WhatsApp device id, secure-history device (enrollment keys) | encrypted |
 | `state.json` (data dir) | messagix connection state (tokens needed to reconnect without reloading messenger.com) | encrypted |
-| `cache.json` (data dir) | message cache (threads, messages, contacts, reactions); JSON with `"v": 1` (a file without `v` is read as version 1) | encrypted |
+| `cache.json` (data dir) | message cache (threads, messages, contacts, reactions, times of edits and removed reactions, ids deleted for me); JSON with `"v": 1` (a file without `v` is read as version 1) | encrypted |
 | `whatsmeow.db` (+ `-wal`, `-shm`) (data dir) | whatsmeow SQLite device store: E2EE identity, Signal sessions, pre-keys, sender keys | **not encrypted** (see below) |
 | `media/`, `media/thumbs/` (cache dir) | downloaded attachments and thumbnails | not encrypted (opened directly by the app and the OS) |
 | `avatars/` (cache dir) | cached profile pictures | not encrypted |
 
 `session.json` and `cookies.json` are rewritten only when their content changes, and `cache.json` only
-when the store changed since the last save (checked every 30 s and at shutdown). The cache keeps the
-300 newest messages per thread; after `export_thread` or `save_media` the older messages that the
+when the store changed since the last save: about 1.5 s after the first new message, edit, reaction or
+thread change (changes are grouped into one write), at once when the encrypted offline queue has been
+received, every 30 s and at shutdown. `state.json` holds the position reached in Meta's message queue,
+so it is written only after `cache.json` was saved successfully: a message is never skipped because the
+position got ahead of the cache. When the session is invalidated, `cache.json` is kept and loaded again
+at the next start, but nothing is served (`not_logged_in`) until the same account logs in. The cache
+keeps the 300 newest messages per thread; after `export_thread` or `save_media` the older messages that the
 export itself fetched are dropped from memory again, down to 300 messages, while every message known
 before the export is kept (older pages can be fetched again).
 
@@ -128,7 +135,8 @@ Error codes: `bad_request`, `not_logged_in`, `not_connected`, `auth_failed`, `no
 with machine-readable details.
 
 Live vs history: `message` events are only emitted for messages received live (or sent by us), never
-for history/backfill/restore — the app raises desktop notifications on `message` events.
+for history/backfill/restore — the app raises desktop notifications on `message` events. Messages that
+arrived while the bridge was not listening come through `messages_backfilled` with `missed: true`.
 
 Paging rule (`messages` with `before_ms`, `media_history`): a page never splits a group of items that
 share the same `timestamp_ms` — if the limit falls inside such a group, the page is extended to include
@@ -161,7 +169,9 @@ Thread {
   member_avatars: string[],// groups without their own picture: up to 2 member avatar URLs (most recent senders first), else []
   peer_id?: string,        // 1:1 only: the other participant's user id (used for presence)
   snippet: string,         // last message preview, may be ""
+  snippet_deleted?: true,  // the last message was unsent: `snippet` is "" and the app shows its own label
   last_activity_ms: int,
+  last_read_ms?: int,      // the logged-in user has read (or answered) up to this time, absent when unknown; it is the time of the last message read, not the moment it was read
   unread_count: int,       // 0 when read; 1 if only a boolean is known
   is_group: bool,
   e2ee: bool,              // true when the chat is end-to-end encrypted (whatsmeow side)
@@ -265,7 +275,7 @@ Message {
   attachments: Attachment[],
   reply_to_id?: string,
   reply_to?: ReplyPreview, // filled whenever reply_to_id is set and the quoted message is known (cache, LS replied-to rows, E2EE quoted context)
-  client_id?: string,      // echo of the `client_id` given to `send`/`send_media` for our own outgoing messages (live echo only)
+  client_id?: string,      // echo of the `client_id` given to `send`/`send_media` for our own outgoing messages (live echo, or late echo within one hour of an LS send that failed with `uncertain: true`, then possibly in `messages_backfilled`)
   mentions: Mention[],     // people mentioned in `text`, [] when none (LS mention data and E2EE mentions)
   edited: bool,
   deleted: bool,           // unsent for everyone; see "Deleted messages" below
@@ -331,8 +341,8 @@ message with content as a "deleted" label followed by the content, and one witho
 
 Requests run concurrently, at most 64 at a time (the others wait for a free slot, in order of
 arrival on each lane). `limit` values above 500 are lowered to 500 (`threads`, `messages`, `search`,
-`media_history`). When stdin closes, the bridge cancels the requests in flight first, waits up to
-10 s for them to answer, then shuts the backend down; a request still waiting for its lane or a slot
+`media_history`). When stdin closes, the bridge saves its state, cancels the requests in
+flight, waits up to 1 s for them to answer, then shuts the backend down; a request still waiting for its lane or a slot
 fails with `internal` ("bridge is shutting down"). A panic while handling a request answers
 `internal` with the runtime error only (never message content).
 
@@ -342,6 +352,7 @@ fails with `internal` ("bridge is shutting down"). A panic while handling a requ
 | `login` | `{cookies: {name: value, ...}}` — at least `xs`, `c_user`, `datr` | `{user: User}`; cookies are persisted in the data dir |
 | `logout` | — | `{}`; disconnects and deletes persisted session |
 | `connect` | — | `{}`; starts the connection loop (returns immediately, progress via `connection` events). Idempotent. |
+| `wake` | — | `{}`; asks for a quick check of the connections, e.g. after the computer resumes or the network comes back (returns immediately). Runs at most once every 5 s, other calls are ignored; no effect when not logged in. A connected socket is reopened (unless it opened less than 10 s ago), a pending retry is attempted at once, and a connection loop stopped by an error is started again. Demo: no effect. |
 | `threads` | `{limit?: int}` (default 100) | `Thread[]`, newest activity first |
 | `messages` | `{thread_id: string, before_ms?: int, limit?: int, fetch_missing?: bool}` (default 50, `fetch_missing` default true) | `Message[]`, **oldest first**. **Always answers immediately from the local store** (never waits on Meta). Without `before_ms`: the latest stored messages. With it: stored messages strictly older. When the store has fewer than `limit` matching messages and `fetch_missing` is true, the bridge fetches from Meta **in the background** and delivers what it finds through a `messages_backfilled` event (and returns what it has right away, possibly `[]`). |
 | `send` | `{thread_id: string, text: string, reply_to_id?: string, client_id?: string, mentions?: Mention[]}` | `{message_id?: string}`; the live echo `message` carries the same `client_id`. `mentions` use byte offsets into `text`; each span must lie inside `text` and `user_id` must be a participant of the thread, else `bad_request`. LS: mention data on the send task (as mautrix does); E2EE: Messenger/WhatsApp mention metadata (as mautrix does). |
@@ -398,7 +409,15 @@ Bridge clarifications (v1.1, behaviour as implemented):
 - `ephemeral_ttl_ms`: derived from the ephemeral duration of the newest LS message of the thread (Meta gives no thread-level value); not available for encrypted-only threads.
 - `can_manage` is `false` for encrypted (E2EE) groups: group management of encrypted groups is not implemented, so those commands answer `unsupported`. `create_poll` / `vote_poll` are LS-only.
 - `set_admin` additionally requires `is_admin: true`. After `leave_thread` (or `remove_participant` with my own id) the group stays listed with its history and `can_manage: false`, even when Meta's answer or a later sync reports my removal (mautrix-meta deletes the room instead); being added back makes it manageable again. Commands never re-create a thread that Meta's answer removed.
-- `delete_for_me` on an encrypted message is local only. An LS delete-for-me row coming from Meta (another device) also produces `message_removed`; unsend for everyone keeps the message with `deleted: true`. An encrypted unsend is also uploaded to the secure history backup (as mautrix-meta does); edits are not.
+- Catch-up: when a connection drops, each thread keeps the time of its last known message until the hole after it is filled. The bridge then pages back from the newest page to that time (at most 10 pages with new messages and 40 pages in all per pass; the rest is read at the next sync, periodic check or `messages` call). A thread without news costs no request after a sleep. When Meta announces an activity that no page contains, it is looked for again after 15 s, 1 min and 5 min, then left alone until the next connection.
+- The archive never replaces a stored message: the stored time, text of a newer edit, deletion and newer reactions are kept. A deletion is read from the archive only when it is a revoke sent by the author (or a group admin).
+- An encrypted edit or revoke received before its message is kept in memory (200 at most) and applied when the message arrives. An encrypted message that cannot be decrypted is looked for in the archive after 20 s, then 90 s.
+- When a thread becomes encrypted, its messages, reactions and media move to the encrypted thread, then `thread_removed` is emitted for the old id. A known thread that receives an encrypted message becomes `e2ee: true` at once, with the same id, name and folder.
+- `unread_count`: a live incoming message adds one. Outside live, the bridge counts the stored incoming messages (no system line, no deleted message) after the read mark, when that mark is known, and never adds blindly. A read that stops before the last message leaves the messages after it unread. A thread whose activity is newer than the read mark counts at least 1, except when the last stored message is mine and is less than 1 s older than that activity. On encrypted threads the read mark covers its whole second, except when it comes from my own message: a reply of the same second counts.
+- `snippet`: recomputed when the last message is edited, unsent or deleted for me, without moving `last_activity_ms`. After an unsend, `snippet_deleted` stays until a newer message or a newer thread row from Meta.
+- An `"archived"` thread that receives an incoming message newer than its known activity goes back to `"inbox"`; `"requests"` and `"spam"` never do. When an encrypted message comes from an unknown thread, the bridge asks Meta for the encrypted thread list to learn its folder and name, at most once per minute.
+- Deletions coming from Meta: a delete row (or a message-request delete) for the old Facebook key of an encrypted thread is ignored, and so is any delete row of a thread that the same table also creates or updates. A delete-for-me row still applies to the encrypted thread. An encrypted chat delete sent by another of my devices produces `thread_removed`; the other encrypted metadata actions (archive, read…) are only logged by type.
+- `delete_for_me` on an encrypted message is local only; the ids of the last 500 deleted messages are kept in `cache.json` so that the archive does not bring them back. An LS delete-for-me row coming from Meta (another device) also produces `message_removed`; unsend for everyone keeps the message with `deleted: true`. An encrypted unsend is also uploaded to the secure history backup (as mautrix-meta does); edits are not.
 - `edit_message` (LS): when Meta answers with a different text and does not correct it within 5 s, Meta's version is kept and the command fails with `edit_rejected` (the app shows its own translated message; the bridge's `message` is English, for logs only).
 - Incoming encrypted edits and revokes only apply to a message of the same conversation sent by the editor (message key resolved like mautrix-meta: chat + sender + id); in groups an admin may also revoke someone else's message. Like mautrix-meta's `waKeyToMessageID`, the key's `remoteJID` is only compared with the conversation when it is a group JID: in a one-to-one chat the key is built from the sender's side, so the peer revoking or editing their own message sends my JID as `remoteJID`.
 - System lines: LS admin messages (`IsAdminMessage`) and call logs become `system: true` messages; common English admin sentences are translated to French, others are passed through. Call logs carry no attachment. Poll vote events are folded into the poll (`message_updated` of the poll message); when Meta attaches a sentence to the vote it is also kept as a system line.
@@ -450,7 +469,7 @@ Clarifications (v1.2 implementation):
 
 Read receipts: the bridge never sends a read receipt (LS mark-read task, E2EE read receipt) except through `mark_read` — and when the user sends a message into the thread (`send`, `send_media`, `send_voice`, `forward`), which marks it read on Meta's side like the official clients, unless the command carries `"mark_read": false` (optional, default `true`). With `mark_read: false`: on an LS thread the `SendMessageTask` is sent ALONE (no `ThreadMarkReadTask` bundled; tasks are independent LS tasks with their own label/queue, so the send is unaffected — not verified live; Meta may still advance the sender's own read state server-side); on an encrypted thread no WhatsApp receipt and no sync-group-95 task is sent. Receiving messages, opening a thread (`messages`), `set_active`, `search`, `media_history`, `export_thread` and `save_media` never mark anything as read on Meta's side. The mark-read after an encrypted send runs in the background (5 s timeout), ordered per thread, after the send result is returned.
 
-How `mark_read` marks read (mirrors mautrix-meta's `HandleMatrixReadReceipt`): LS thread → `ThreadMarkReadTask{thread key, watermark = max(last activity, newest stored message), sync_group 1}`. Encrypted thread → WhatsApp read receipts (grouped by sender in groups) for the stored incoming messages newer than the read watermark **Meta** last reported for this account (never a local or self-written value), each id at most once per bridge run (a message delivered late, older than the newest one, still gets its receipt; capped to the 100 newest), plus `ThreadMarkReadTask` on the thread's Facebook key in sync group 95 — the most recently seen hybrid mapping key, including when it equals the JID (common for 1:1), or the peer id for a 1:1 chat without a known mapping; the watermark is the newest STORED message (+999 ms for second-precision WA timestamps), never the thread's activity timestamp. The task is skipped when the read point does not advance (already marked up to the newest stored message and the thread is not unread); a thread that Meta reports unread again (lower read watermark or unread count) is re-marked.
+How `mark_read` marks read (mirrors mautrix-meta's `HandleMatrixReadReceipt`): LS thread → `ThreadMarkReadTask{thread key, watermark = max(last activity, newest stored message), sync_group 1}`. Encrypted thread → WhatsApp read receipts (grouped by sender in groups) for the stored incoming messages newer than the read watermark **Meta** last reported for this account (never a local or self-written value), each id at most once per bridge run (a message delivered late, older than the newest one, still gets its receipt; capped to the 100 newest), plus `ThreadMarkReadTask` on the thread's Facebook key in sync group 95 — the most recently seen hybrid mapping key, including when it equals the JID (common for 1:1), or the peer id for a 1:1 chat without a known mapping; the watermark is the newest STORED message (+999 ms for second-precision WA timestamps), never the thread's activity timestamp. The task is skipped when the read point does not advance (already marked up to the newest stored message and the thread is not unread); a thread that Meta reports unread again (lower read watermark or unread count) is re-marked. When a WhatsApp receipt fails, the Facebook task is not sent, the thread is still read locally up to that point, `mark_read` answers the error, and the bridge keeps the read mark (in `cache.json`) and sends it again each time the encrypted socket connects — up to that mark only, never the current activity. A message received while `mark_read` runs stays unread.
 
 On startup, if a session is persisted, the bridge loads it but **does not connect** until it receives
 `connect`.
@@ -459,7 +478,8 @@ On startup, if a session is persisted, the bridge loads it but **does not connec
 
 | event | data |
 |---|---|
-| `connection` | `{state: "connecting" \| "connected" \| "disconnected" \| "error", detail?: string, permanent?: bool}` — `permanent: true` means the session is invalid and the user must log in again. A transient connection failure never ends the loop: the bridge emits `connecting` with `detail: "retry N"` (N = retry number) and tries again after an exponential backoff (2 s, 4 s, … capped at 5 min, ±20 % jitter, never above 5 min), without limit. Permanent errors (checkpoint, challenge, consent, suspended account, unknown messenger.com version) emit `error` and stop; an invalidated session emits `error` with `permanent: true`. The encrypted (WhatsApp) socket retries the same way (10 s, 20 s, … capped at 10 min) and no longer gives up after repeated failures; its retries emit no `connection` event. |
+| `connection` | `{state: "connecting" \| "connected" \| "disconnected" \| "error", detail?: string, permanent?: bool}` — `permanent: true` means the session is invalid and the user must log in again. A transient connection failure never ends the loop: the bridge emits `connecting` with `detail: "retry N"` (N = retry number) and tries again after an exponential backoff (2 s, 4 s, … capped at 60 s, ±20 % jitter, never above 60 s; capped at 5 min while messenger.com serves a page without a version or answers with HTTP 429), without limit. When Meta rejects the session or the page tokens, the page is loaded again at most once per 2 min, then 4 min, 8 min… up to 1 h, until the encrypted socket stays up for 10 min or a new login. Permanent errors (checkpoint, challenge, consent, suspended account) emit `error` and stop until `connect` or `wake`; an invalidated session emits `error` with `permanent: true`. The encrypted (WhatsApp) socket retries the same way (10 s, 20 s, … capped at 10 min) and no longer gives up after repeated failures; its state is reported by `e2ee_connection`, never by `connection`. |
+| `e2ee_connection` | `{state: "connected" \| "disconnected" \| "error", detail?: string}` — state of the encrypted (WhatsApp) socket, independent from `connection`. `disconnected`: the bridge reconnects by itself (at most 30 s between two attempts of the socket, and a new client, connected at once, when it stays down for more than 90 s, then 3 min, 6 min… up to 10 min). Also sent when the keepalives fail, when the socket cannot be started and when the whole connection restarts; it can be repeated. `error`: encrypted chats were given up; they are tried again only when the main connection opens again (`wake`, a reconnection or a login). `detail` is English, for logs only. |
 | `threads` | `{threads: Thread[]}` — upsert: new or changed threads |
 | `thread_removed` | `{thread_id: string}` |
 | `message` | `Message` — new incoming or outgoing message (including echo of our own sends) |
@@ -472,8 +492,9 @@ On startup, if a session is persisted, the bridge loads it but **does not connec
 | `save_media_progress` | `{thread_id: string, saved: int, total?: int}` — while `save_media` runs |
 | `reaction_added` | `{thread_id, message_id, emoji, actor_id, actor_name, target_preview}` — emitted only for a LIVE reaction (not initial sync, backfill, history restore or archive paging) added by SOMEONE ELSE to one of MY messages (outgoing), LS and E2EE; not emitted for a removal or for my own reactions; `target_preview` = the first ~80 characters of the target message text, or a short French description of its first attachment ("Photo", "Vidéo", "Message vocal", "Fichier", "Lien", "Autocollant", "Pièce jointe") when it has no text; `actor_name` follows the nickname rule (may be `""` when the contact is unknown). Skipped when the target message is not in the local store, and for aggregate-only LS rows that carry no actor. The usual `message_updated` is still emitted. |
 | `message_removed` | `{thread_id: string, message_id: string}` — the message disappears for me (`delete_for_me`, or Meta deleted it for me) |
-| `messages_backfilled` | `{thread_id: string, messages: Message[]}` — older messages fetched in the background after a `messages` call (history: no notifications), oldest first; the app merges them by id |
+| `messages_backfilled` | `{thread_id: string, messages: Message[], missed?: true}` — messages found outside the live stream (no `message` event), oldest first. `missed: true`: the event carries incoming messages (no system line, no deleted message) received for the first time outside live, while offline or in the catch-up after a cut; the app may group them in one notification, for threads that are still unread. In a conversation without any stored message, only the messages newer than its read mark and than everything the bridge knew when it started count. A message is announced once: never by `missed` and by `message` both. Never set for older pages nor for the first history restore; the app merges them by id. A `threads` upsert with the unread count of the conversation follows each event that carries missed messages. The messages have the same form as in the answer of `messages` (names, reactions, quotes, last edit), plus `client_id` for a late echo. Sent after a `messages` call, after a catch-up, and for every message received offline that is not older than the oldest stored message, so they can land in the middle of the conversation. The first page of an encrypted thread that had no stored message is sent only when the app asked for that thread with `messages` during the session, or when it carries missed messages |
 
-`message_updated` is also emitted when a message's reactions change.
+`message_updated` is also emitted when a message's reactions change, and once per message when the encrypted
+archive brings a newer edit, deletion or reaction, or missing attachments. It is not emitted when only the time differs.
 
 A `threads` upsert is emitted when a thread's `read_receipts` change (live read events).

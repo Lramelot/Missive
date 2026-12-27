@@ -1046,6 +1046,14 @@ impl MissiveApp {
                             .icon(IconName::FolderOpen)
                             .label(t!("settings.diagnostic.open_logs"))
                             .on_click(cx.listener(|this, _, _, cx| this.open_logs_folder(cx))),
+                    )
+                    .child(
+                        Button::new("resync")
+                            .ghost()
+                            .small()
+                            .icon(IconName::RefreshCw)
+                            .label(t!("settings.diagnostic.resync"))
+                            .on_click(cx.listener(|this, _, _, cx| this.resync(cx))),
                     ),
             )
             .into_any_element()

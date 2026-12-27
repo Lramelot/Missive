@@ -194,12 +194,15 @@ func TestMarkReadHybridGroupWithDistinctFacebookKey(t *testing.T) {
 		t.Fatalf("group receipts are grouped by sender and skip LS ids and what Meta already read: %+v", calls)
 	}
 	want := socket.ThreadMarkReadTask{ThreadId: fbKey, LastReadWatermarkTs: readBaseMS + 1500, SyncGroup: 95}
-	if tasks := markReadTasks(rec); len(tasks) != 1 || tasks[0] != want {
-		t.Fatalf("a hybrid thread is marked read on its Facebook key in sync group 95: %+v", tasks)
+	if tasks := markReadTasks(rec); len(tasks) != 0 {
+		t.Fatalf("a refused receipt must hold back the Facebook watermark: %+v", tasks)
 	}
 	failing = false
 	if err := b.MarkRead(ctx, group); err != nil {
 		t.Fatal(err)
+	}
+	if tasks := markReadTasks(rec); len(tasks) != 1 || tasks[0] != want {
+		t.Fatalf("a hybrid thread is marked read on its Facebook key in sync group 95: %+v", tasks)
 	}
 	calls = reads.snapshot()[2:]
 	if len(calls) != 1 || !slices.Equal(calls[0].ids, []string{"W2"}) {

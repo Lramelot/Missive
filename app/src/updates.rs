@@ -57,8 +57,8 @@ pub fn download(info: &UpdateInfo) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn apply_and_restart(info: &UpdateInfo) -> anyhow::Result<()> {
+pub fn restart_after_exit(info: &UpdateInfo) -> anyhow::Result<()> {
     let manager = manager().ok_or_else(|| anyhow::anyhow!("application not installed"))?;
-    manager.apply_updates_and_restart(info)?;
+    manager.wait_exit_then_apply_updates(info, false, true, Vec::<String>::new())?;
     Ok(())
 }

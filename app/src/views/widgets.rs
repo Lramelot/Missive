@@ -4,7 +4,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 use crate::{
-    app::Link,
+    app::{E2eeNotice, Link},
     style::Palette,
     timefmt::{self, Day},
 };
@@ -224,6 +224,13 @@ pub fn link_label(link: Link, detail: Option<&SharedString>) -> SharedString {
         (Link::Error, Some(detail)) => ts!("widgets.link.error_detail", detail = detail),
         (Link::Error, None) => ts!("widgets.link.error"),
         (Link::Online, _) => ts!("widgets.link.online"),
+    }
+}
+
+pub fn e2ee_label(notice: &E2eeNotice) -> SharedString {
+    match notice {
+        E2eeNotice::Reconnecting => ts!("widgets.e2ee.reconnecting"),
+        E2eeNotice::Failed => ts!("widgets.e2ee.error"),
     }
 }
 

@@ -290,6 +290,9 @@ settings:
     open_logs:
       en: "Open the logs folder"
       fr: "Ouvrir le dossier des journaux"
+    resync:
+      en: "Resync"
+      fr: "Resynchroniser"
   account:
     restore_history:
       en: "Restore encrypted history"

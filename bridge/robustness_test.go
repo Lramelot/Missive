@@ -134,16 +134,16 @@ func TestConnectBackoffIsCappedWithJitter(t *testing.T) {
 	for attempt := 1; attempt < 40; attempt++ {
 		base := min(time.Second<<min(attempt, 9), maxConnectBackoff)
 		for _, rnd := range []float64{0, 0.5, 0.999} {
-			d := connectBackoff(attempt, rnd)
+			d := connectBackoff(attempt, rnd, maxConnectBackoff)
 			if d > maxConnectBackoff || d < base*8/10 {
 				t.Fatalf("attempt %d rnd %v: %v outside [%v, %v]", attempt, rnd, d, base*8/10, maxConnectBackoff)
 			}
 		}
 	}
-	if connectBackoff(1, 0) == connectBackoff(1, 0.999) {
+	if connectBackoff(1, 0, maxConnectBackoff) == connectBackoff(1, 0.999, maxConnectBackoff) {
 		t.Fatal("the backoff must be jittered")
 	}
-	if got := connectBackoff(30, 0); got != 4*time.Minute {
+	if got := connectBackoff(30, 0, maxConnectBackoff); got != 48*time.Second {
 		t.Fatalf("the capped backoff keeps a downward jitter, got %v", got)
 	}
 }

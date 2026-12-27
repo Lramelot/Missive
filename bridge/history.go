@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waArmadilloBackupMessage"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waMediaTransport"
 	"go.mau.fi/whatsmeow/proto/waMsgApplication"
 	waTypes "go.mau.fi/whatsmeow/types"
@@ -28,20 +30,36 @@ const (
 	historyWorkers       = 4
 	historyThreadTimeout = 45 * time.Second
 	historyFutureSlack   = time.Minute
+	archiveThreadMissing = "archive thread was not found"
 )
 
 type archiveItem struct {
 	evt       *events.FBMessage
 	editText  *string
+	editMS    int64
 	paths     map[string]string
 	reactions map[string]string
 	reactTS   map[string]int64
+	revokes   []*events.FBMessage
 }
 
 type historyPage struct {
-	items   []archiveItem
-	device  *securehistory.Device
-	hasMore bool
+	items    []archiveItem
+	device   *securehistory.Device
+	hasMore  bool
+	beforeMS int64
+}
+
+func (p *historyPage) oldestMS() int64 {
+	oldest := p.beforeMS
+	if oldest == 0 {
+		for _, item := range p.items {
+			if ts := item.evt.Info.Timestamp.UnixMilli(); oldest == 0 || ts < oldest {
+				oldest = ts
+			}
+		}
+	}
+	return oldest
 }
 
 type historyService interface {
@@ -99,6 +117,9 @@ func (h realHistory) FetchPage(ctx context.Context, device *securehistory.Device
 		return nil, err
 	}
 	out := &historyPage{hasMore: page.Range != nil && page.Range.HasMoreBefore != nil && *page.Range.HasMoreBefore}
+	if page.Range != nil {
+		out.beforeMS = page.Range.Before
+	}
 	if page.Epochs != nil && len(page.Epochs.Edges) > 0 {
 		updated, err := device.WithEpochs(page.Epochs)
 		if err != nil {
@@ -157,7 +178,6 @@ func decodeArchiveMessage(chat waTypes.JID, self string, message *securehistory.
 		return nil, err
 	}
 	item := &archiveItem{evt: parent}
-	var editTS int64
 	reactionTS := make(map[string]int64)
 	for _, supplemental := range message.Supplementals {
 		if supplemental == nil || supplemental.Message == nil {
@@ -183,14 +203,20 @@ func decodeArchiveMessage(chat waTypes.JID, self string, message *securehistory.
 			}
 			continue
 		}
+		if revoke := decoded.GetConsumerApplication().GetPayload().GetApplicationData().GetRevoke(); revoke != nil {
+			if target := revoke.GetKey().GetID(); target == "" || target == parent.Info.ID {
+				item.revokes = append(item.revokes, decoded)
+			}
+			continue
+		}
 		edit := decoded.GetConsumerApplication().GetPayload().GetContent().GetEditMessage()
 		if edit == nil || (edit.GetKey().GetID() != "" && edit.GetKey().GetID() != parent.Info.ID) {
 			continue
 		}
-		if item.editText == nil || supplemental.TimestampMS > editTS {
+		if item.editText == nil || supplemental.TimestampMS > item.editMS {
 			text := edit.GetMessage().GetText()
 			item.editText = &text
-			editTS = supplemental.TimestampMS
+			item.editMS = supplemental.TimestampMS
 		}
 	}
 	if len(message.Attachments) > 0 {
@@ -367,6 +393,8 @@ func (b *MetaBackend) RestoreHistory(ctx context.Context, pin string) error {
 		}
 		b.log.Info().Msg("Enrolled encrypted history device")
 	}
+	b.restoring.Store(true)
+	defer b.restoring.Store(false)
 	b.applyHistory(ctx, svc, b.e2eeThreads())
 	return nil
 }
@@ -384,9 +412,12 @@ func (b *MetaBackend) e2eeThreads() []threadRec {
 	return out
 }
 
-func (b *MetaBackend) applyHistory(ctx context.Context, svc historyService, threads []threadRec) {
+func (b *MetaBackend) applyHistory(ctx context.Context, svc historyService, threads []threadRec) error {
 	if len(threads) == 0 || !b.historyEnrolled() {
-		return
+		return nil
+	}
+	for _, rec := range threads {
+		b.historyDue.Store(rec.ID, true)
 	}
 	jobs := make(chan threadRec)
 	var wg sync.WaitGroup
@@ -404,7 +435,7 @@ func (b *MetaBackend) applyHistory(ctx context.Context, svc historyService, thre
 				mu.Lock()
 				if err != nil {
 					failed++
-					if firstErr == nil {
+					if firstErr == nil || errors.Is(err, types.ErrPleaseReloadPage) {
 						firstErr = err
 					}
 				} else {
@@ -438,49 +469,115 @@ func (b *MetaBackend) applyHistory(ctx context.Context, svc historyService, thre
 		Int("threads_failed", failed).
 		Int("messages_applied", applied).
 		Msg("Applied encrypted history")
+	if errors.Is(firstErr, types.ErrPleaseReloadPage) {
+		goSafe(b.log, "full_reconnect", func() { b.fullReconnect("page tokens expired", true) })
+	}
+	if firstErr == nil {
+		firstErr = ctx.Err()
+	}
+	return firstErr
 }
 
 func (b *MetaBackend) applyHistoryThread(ctx context.Context, svc historyService, rec threadRec, beforeMS int64) (int, error) {
-	known := b.store.MessageIDs(rec.ID)
-	latestKnown := b.store.LatestTimestamp(rec.ID)
-	if _, err := b.fetchHistoryPage(ctx, svc, rec, beforeMS, historyPageSize); err != nil {
-		return 0, err
+	key := rec.ID + "|latest"
+	if _, running := b.backfills.LoadOrStore(key, true); running {
+		return 0, nil
 	}
-	fresh := b.fillCatchUpGap(ctx, rec, known, latestKnown, func(ctx context.Context, rec threadRec, ref Message) bool {
-		_, err := b.fetchHistoryPage(ctx, svc, rec, ref.TimestampMS, historyPageSize)
-		return err == nil
+	defer b.backfills.Delete(key)
+	gen := b.generation()
+	oldest, cached := b.store.OldestMessage(rec.ID)
+	var firstErr error
+	walkCtx, cancel := context.WithTimeout(ctx, backfillTimeout)
+	defer cancel()
+	fresh, ok := b.fillGap(walkCtx, rec, func(ctx context.Context, rec threadRec) pageResult {
+		page, err := b.fetchHistoryPage(ctx, svc, rec, beforeMS, historyPageSize)
+		firstErr = err
+		return page
+	}, func(ctx context.Context, rec threadRec, ref Message) pageResult {
+		if !b.takeBackfillSlot(ctx) {
+			return pageResult{}
+		}
+		defer b.freeBackfillSlot()
+		page, _ := b.fetchArchiveBefore(ctx, svc, rec, ref, historyPageSize)
+		return page
 	})
-	if len(fresh) > 0 && latestKnown > 0 {
-		b.out.Emit(EventBackfilled, MessagesBackfilledEvent{ThreadID: rec.ID, Messages: fresh})
+	if !ok || b.generation() != gen {
+		return 0, firstErr
+	}
+	b.historyDue.Delete(rec.ID)
+	b.settleCatchUp(rec, gen)
+	_, opened := b.opened.Load(rec.ID)
+	missed := !b.restoring.Load() && b.flagMissed(fresh, b.missedSince(rec, oldest.TimestampMS))
+	if len(fresh) > 0 && (cached || opened || missed) {
+		b.out.Emit(EventBackfilled, MessagesBackfilledEvent{ThreadID: rec.ID, Messages: fresh, Missed: missed})
+		b.emitThread(rec.ID)
 	}
 	return len(fresh), nil
 }
 
-func (b *MetaBackend) fetchHistoryPage(ctx context.Context, svc historyService, rec threadRec, beforeMS int64, count int) (int, error) {
+func archiveCursor(ref Message) int64 {
+	if ref.TimestampMS%1000 == 0 || ref.TimestampMS == otidTimestamp(ref.ID) {
+		return ref.TimestampMS - ref.TimestampMS%1000 + 1000
+	}
+	return ref.TimestampMS
+}
+
+func (b *MetaBackend) archiveReference(rec threadRec, beforeMS int64) Message {
+	first, cached := b.store.OldestMessage(rec.ID)
+	oldest, ok := b.store.OldestEncrypted(rec.ID)
+	switch {
+	case ok && (beforeMS == 0 || oldest.TimestampMS <= beforeMS || first.ID != oldest.ID):
+		return oldest
+	case beforeMS == 0 || (cached && !ok):
+		return Message{TimestampMS: time.Now().Add(historyFutureSlack).UnixMilli()}
+	}
+	return Message{TimestampMS: beforeMS}
+}
+
+func (b *MetaBackend) fetchArchiveBefore(ctx context.Context, svc historyService, rec threadRec, ref Message, count int) (pageResult, error) {
+	cursor := archiveCursor(ref)
+	page, err := b.fetchHistoryPage(ctx, svc, rec, cursor, count)
+	if err != nil || cursor == ref.TimestampMS || !page.hasMore || page.oldestMS < ref.TimestampMS {
+		return page, err
+	}
+	return b.fetchHistoryPage(ctx, svc, rec, ref.TimestampMS, count)
+}
+
+func (b *MetaBackend) fetchHistoryPage(ctx context.Context, svc historyService, rec threadRec, beforeMS int64, count int) (pageResult, error) {
 	device := b.historyDevice()
 	if device == nil || device.ID == "" {
-		return 0, errors.New("history device not enrolled")
+		return pageResult{}, errors.New("history device not enrolled")
 	}
 	self, _ := strconv.ParseInt(b.store.SelfID(), 10, 64)
 	ctx, cancel := context.WithTimeout(ctx, historyThreadTimeout)
 	defer cancel()
 	page, err := svc.FetchPage(ctx, device, chatJIDFor(rec), self, beforeMS, count)
+	if err != nil && strings.Contains(err.Error(), archiveThreadMissing) {
+		page, err = &historyPage{}, nil
+	}
 	if err != nil {
 		b.log.Debug().Err(err).Str("thread_id", rec.ID).Msg("Failed to fetch encrypted history page")
-		return 0, err
+		return pageResult{}, err
 	}
 	if page.device != nil {
 		b.updateHistoryEpochs(device.ID, page.device)
 	}
 	b.store.SetHasMoreBefore(rec.ID, page.hasMore)
-	return b.applyArchive(rec.ID, page.items), nil
+	b.applyArchive(rec.ID, page.items)
+	return pageResult{ok: true, oldestMS: page.oldestMS(), hasMore: page.hasMore}, nil
 }
 
 func (b *MetaBackend) applyArchive(threadID string, items []archiveItem) int {
 	applied := 0
 	for _, item := range items {
 		conv := b.convertFBMessage(threadID, item.evt)
-		if conv.msg == nil {
+		if conv.revokeID != "" {
+			if updated, ok := b.applyArchivedRevoke(conv); ok {
+				b.emitUpdated(updated)
+			}
+			continue
+		}
+		if conv.msg == nil || b.store.IsHidden(conv.msg.ID) {
 			continue
 		}
 		if item.editText != nil {
@@ -488,16 +585,62 @@ func (b *MetaBackend) applyArchive(threadID string, items []archiveItem) int {
 			conv.msg.Edited = true
 		}
 		overrideDirectPaths(&conv, item.paths)
-		b.storeConvertedMedia(conv)
+		changed := false
 		for actor, emoji := range item.reactions {
-			b.store.SetReaction(conv.msg.ID, actor, emoji, item.reactTS[actor])
+			changed = b.store.MergeReaction(conv.msg.ID, actor, emoji, item.reactTS[actor]) || changed
 		}
-		if _, existed := b.store.PutMessage(*conv.msg); !existed {
-			b.applyHistoryToThread(*conv.msg)
-			applied++
+		added := b.store.AddMessage(*conv.msg)
+		if added {
+			b.storeConvertedMedia(conv)
 		}
+		stored, merged := b.store.MergeMessage(*conv.msg, item.editMS)
+		for _, evt := range item.revokes {
+			if updated, ok := b.applyArchivedRevoke(b.archivedRevoke(threadID, item.evt, evt)); ok {
+				stored, merged = updated, true
+			}
+		}
+		if !added {
+			for _, att := range conv.media {
+				if _, attached := findAttachment(stored, att.ID); attached && (att.media.WATransport != nil || att.media.ReceiverFetchID != "") {
+					b.store.CompleteMedia(stored.ID, att.ID, att.media, item.paths[att.ID] != "")
+				}
+			}
+			if merged || changed {
+				b.emitUpdated(stored)
+			}
+			continue
+		}
+		stored = b.replayPending(stored)
+		b.noteArchived(stored)
+		b.applyHistoryToThread(stored)
+		applied++
 	}
 	return applied
+}
+
+func (b *MetaBackend) archivedRevoke(threadID string, parent, evt *events.FBMessage) fbConversion {
+	conv := b.convertFBMessage(threadID, evt)
+	key := conv.targetKey
+	bare := !key.GetFromMe() && key.GetParticipant() == "" && evt.Info.Sender == parent.Info.Sender
+	conv.revokeID = parent.Info.ID
+	conv.targetKey = &waCommon.MessageKey{
+		ID:          proto.String(parent.Info.ID),
+		RemoteJID:   key.RemoteJID,
+		Participant: key.Participant,
+		FromMe:      proto.Bool(key.GetFromMe() || bare),
+	}
+	return conv
+}
+
+func (b *MetaBackend) applyArchivedRevoke(conv fbConversion) (Message, bool) {
+	if b.keepForLater(conv, conv.revokeID) {
+		return Message{}, false
+	}
+	if !b.authorizedWATarget(conv, true) {
+		b.log.Warn().Str("message_id", conv.revokeID).Msg("Ignoring archived revoke of a message the sender does not own")
+		return Message{}, false
+	}
+	return b.store.MarkUnsent(conv.revokeID)
 }
 
 func overrideDirectPaths(conv *fbConversion, paths map[string]string) {
@@ -525,13 +668,7 @@ func (b *MetaBackend) fetchOlderHistory(ctx context.Context, rec threadRec, befo
 	if err != nil || !b.historyEnrolled() {
 		return
 	}
-	if oldest, ok := b.store.OldestMessage(rec.ID); ok && (beforeMS == 0 || oldest.TimestampMS < beforeMS) {
-		beforeMS = oldest.TimestampMS
-	}
-	if beforeMS == 0 {
-		beforeMS = time.Now().Add(historyFutureSlack).UnixMilli()
-	}
-	if _, err := b.fetchHistoryPage(ctx, svc, rec, beforeMS, max(count, historyPageSize)); err == nil {
+	if _, err := b.fetchArchiveBefore(ctx, svc, rec, b.archiveReference(rec, beforeMS), max(count, historyPageSize)); err == nil {
 		if view, ok := b.store.ThreadView(rec.ID); ok {
 			b.out.Emit(EventThreads, ThreadsEvent{Threads: []Thread{view}})
 		}

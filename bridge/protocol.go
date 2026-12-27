@@ -85,7 +85,9 @@ type Thread struct {
 	MemberAvatars    []string      `json:"member_avatars"`
 	PeerID           string        `json:"peer_id,omitempty"`
 	Snippet          string        `json:"snippet"`
+	SnippetDeleted   bool          `json:"snippet_deleted,omitempty"`
 	LastActivityMS   int64         `json:"last_activity_ms"`
+	LastReadMS       int64         `json:"last_read_ms,omitempty"`
 	UnreadCount      int           `json:"unread_count"`
 	IsGroup          bool          `json:"is_group"`
 	E2EE             bool          `json:"e2ee"`
@@ -383,6 +385,7 @@ type AvatarResult struct {
 type MessagesBackfilledEvent struct {
 	ThreadID string    `json:"thread_id"`
 	Messages []Message `json:"messages"`
+	Missed   bool      `json:"missed,omitempty"`
 }
 
 type MarkReadParams struct {
@@ -434,6 +437,8 @@ const (
 	EventReady         = "ready"
 	EventPresence      = "presence"
 	EventBackfilled    = "messages_backfilled"
+
+	EventE2EEConnection = "e2ee_connection"
 )
 
 type PresenceEvent struct {
@@ -453,6 +458,11 @@ type ConnectionEvent struct {
 	State     string `json:"state"`
 	Detail    string `json:"detail,omitempty"`
 	Permanent bool   `json:"permanent,omitempty"`
+}
+
+type E2EEConnectionEvent struct {
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type ThreadsEvent struct {
