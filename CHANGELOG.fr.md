@@ -2,11 +2,13 @@
 
 [English](CHANGELOG.md)
 
-Les changements notables de Missive sont listés ici. Les versions suivent le
+Les changements notables de Pinson sont listés ici. Les versions suivent le
 [versionnage sémantique](https://semver.org/lang/fr/) ; le format s'inspire de
 [Keep a Changelog](https://keepachangelog.com/fr/).
 
 ## [Non publié]
+
+## [0.4.0] - 2026-12-27
 
 ### Modifié
 
@@ -193,7 +195,8 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Missive/compare/v0.3.5...HEAD
+[Non publié]: https://github.com/Lramelot/Missive/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Lramelot/Missive/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/Lramelot/Missive/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3

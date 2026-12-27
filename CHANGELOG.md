@@ -2,10 +2,12 @@
 
 [Français](CHANGELOG.fr.md)
 
-All notable changes to Missive are listed here. Versions follow [Semantic Versioning](https://semver.org);
+All notable changes to Pinson are listed here. Versions follow [Semantic Versioning](https://semver.org);
 the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-27
 
 ### Changed
 
@@ -180,7 +182,8 @@ First public release.
   scrolls.
 - Opening the detached window no longer crashes the app.
 
-[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/Lramelot/Missive/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Lramelot/Missive/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/Lramelot/Missive/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
