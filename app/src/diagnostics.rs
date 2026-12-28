@@ -459,7 +459,7 @@ fn encode_query(text: &str) -> String {
 pub fn issue_url(template: &str, fields: &[(&str, &str)]) -> String {
     let repository = crate::updates::FEED_URL
         .filter(|url| url.starts_with("https://github.com/"))
-        .unwrap_or("https://github.com/Lramelot/Missive");
+        .unwrap_or("https://github.com/Lramelot/Pinson");
     let mut url = format!("{repository}/issues/new?template={template}");
     for (name, value) in fields {
         url.push_str(&format!("&{name}={}", encode_query(value)));

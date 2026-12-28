@@ -201,13 +201,13 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Missive/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/Lramelot/Missive/compare/v0.3.5...v0.4.0
-[0.3.5]: https://github.com/Lramelot/Missive/compare/v0.3.4...v0.3.5
-[0.3.4]: https://github.com/Lramelot/Missive/compare/v0.3.3...v0.3.4
-[0.3.3]: https://github.com/Lramelot/Missive/compare/v0.3.2...v0.3.3
-[0.3.2]: https://github.com/Lramelot/Missive/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/Lramelot/Missive/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/Lramelot/Missive/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/Lramelot/Missive/compare/v0.1.18...v0.2.0
-[0.1.18]: https://github.com/Lramelot/Missive/releases/tag/v0.1.18
+[Non publié]: https://github.com/Lramelot/Pinson/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Lramelot/Pinson/compare/v0.3.5...v0.4.0
+[0.3.5]: https://github.com/Lramelot/Pinson/compare/v0.3.4...v0.3.5
+[0.3.4]: https://github.com/Lramelot/Pinson/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/Lramelot/Pinson/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/Lramelot/Pinson/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/Lramelot/Pinson/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/Lramelot/Pinson/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Lramelot/Pinson/compare/v0.1.18...v0.2.0
+[0.1.18]: https://github.com/Lramelot/Pinson/releases/tag/v0.1.18
