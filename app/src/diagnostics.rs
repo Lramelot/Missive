@@ -736,12 +736,12 @@ mod tests {
         };
         let report = compose_report(&input, at);
         assert!(report.contains("Version : 0.1.6\n"));
-        assert!(report.contains("Pont :\nindisponible (unknown command (unknown_command))"));
+        assert!(report.contains("Bridge :\nindisponible (unknown command (unknown_command))"));
         assert!(report.ends_with("Journal (2 dernières lignes) :\nl1\nl2\n"));
         input.bridge = Ok(json!({ "connected": true }));
         input.installed = false;
         let report = compose_report(&input, at);
-        assert!(report.contains("Version : 0.1.6 (hors installation)"));
+        assert!(report.contains("Version : 0.1.6 (non installée)"));
         assert!(report.contains("\"connected\": true"));
     }
 }

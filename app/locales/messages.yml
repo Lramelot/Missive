@@ -6,7 +6,7 @@ export:
         en: "Web page (HTML)"
         fr: "Page web (HTML)"
       hint:
-        en: "Readable in a browser and printable"
+        en: "Opens in a browser and can be printed"
         fr: "Lisible dans un navigateur et imprimable"
     markdown:
       label:
@@ -123,7 +123,7 @@ message_ops:
   forward:
     search_placeholder:
       en: "Search conversations"
-      fr: "Rechercher une discussion"
+      fr: "Rechercher une conversation"
     max:
       en: "%{max} conversations at most"
       fr: "%{max} conversations au maximum"
@@ -228,7 +228,7 @@ message_dialogs:
       fr: "Transférer"
     no_results:
       en: "No conversations"
-      fr: "Aucune discussion"
+      fr: "Aucune conversation"
     you:
       en: "You"
       fr: "Vous"
@@ -263,7 +263,7 @@ message_dialogs:
       fr: "Créer"
   pinned:
     removed:
-      en: "Message removed"
+      en: "Message unsent"
       fr: "Message retiré"
     message:
       en: "Message"
@@ -342,11 +342,11 @@ message:
     en: "Forwarded"
     fr: "Transféré"
   removed:
-    en: "Message removed"
+    en: "Message unsent"
     fr: "Message retiré"
   deleted_label:
-    en: "This message was deleted"
-    fr: "Ce message a été supprimé"
+    en: "This message was unsent"
+    fr: "Ce message a été retiré"
   edited:
     en: "edited"
     fr: "modifié"
@@ -427,10 +427,10 @@ views:
       fr: "Restaurer l'historique chiffré"
     description:
       en: "Your private conversations are end-to-end encrypted. To get their messages back, Pinson restores your Messenger backup with your PIN, the one messenger.com asks for on a new device."
-      fr: "Tes conversations privées sont chiffrées de bout en bout. Pour retrouver leurs messages, Pinson restaure ta sauvegarde Messenger avec ton code PIN, celui que messenger.com demande sur un nouvel appareil."
+      fr: "Vos conversations privées sont chiffrées de bout en bout. Pour retrouver leurs messages, Pinson restaure votre sauvegarde Messenger avec votre code PIN, celui que messenger.com demande sur un nouvel appareil."
     attempts_warning:
       en: "Meta limits the number of attempts. If in doubt, check your PIN on messenger.com."
-      fr: "Meta limite le nombre d'essais. En cas de doute, vérifie ton PIN sur messenger.com."
+      fr: "Meta limite le nombre d'essais. En cas de doute, vérifiez votre PIN sur messenger.com."
     later:
       en: "Later"
       fr: "Plus tard"
@@ -452,15 +452,15 @@ views:
       fr: "Masquer la saisie manuelle"
     use_cookies:
       en: "Use cookies instead"
-      fr: "Utiliser des cookies à la place"
+      fr: "Utiliser plutôt des cookies"
     cookie_instructions:
       en: "Sign in on messenger.com in your browser, then press F12 → Application → Cookies, and copy these three values."
-      fr: "Connecte-toi sur messenger.com dans ton navigateur, puis F12 → Application → Cookies, et copie ces trois valeurs."
+      fr: "Connectez-vous sur messenger.com dans votre navigateur, puis appuyez sur F12 → Application → Cookies et copiez ces trois valeurs."
     sign_in_cookies:
       en: "Sign in with these cookies"
       fr: "Se connecter avec ces cookies"
     disclaimer:
-      en: "Unofficial client. Meta may ask for an account verification."
+      en: "Unofficial client. Meta may ask you to verify your account."
       fr: "Client non officiel. Meta peut demander une vérification du compte."
 popout:
   composer_placeholder:
@@ -471,7 +471,7 @@ popout:
     fr: "Derniers messages"
   open_failed:
     en: "Couldn't open the window"
-    fr: "Fenêtre impossible à ouvrir"
+    fr: "Impossible d'ouvrir la fenêtre"
 widgets:
   link:
     connecting:

@@ -138,23 +138,23 @@ planner:
     fr: "Conversation introuvable"
   failure:
     unconfirmed:
-      en: "Sending not confirmed: check the conversation before trying again"
+      en: "Couldn't confirm it was sent: check the conversation before trying again"
       fr: "Envoi non confirmé : vérifiez la conversation avant de réessayer"
   preset:
     tonight:
-      en: "Tonight at 20:00"
+      en: "Tonight at 8:00 PM"
       fr: "Ce soir à 20:00"
     tomorrow_morning:
-      en: "Tomorrow at 8:00"
+      en: "Tomorrow at 8:00 AM"
       fr: "Demain à 8:00"
     monday:
-      en: "Monday at 9:00"
+      en: "Monday at 9:00 AM"
       fr: "Lundi à 9:00"
     in_one_hour:
       en: "In 1 hour"
       fr: "Dans 1 h"
     tomorrow_nine:
-      en: "Tomorrow at 9:00"
+      en: "Tomorrow at 9:00 AM"
       fr: "Demain à 9:00"
   when:
     today:
@@ -187,7 +187,7 @@ planner:
       fr: "Choisissez un moment dans le futur."
     too_far:
       en: "Pick a date within the next year."
-      fr: "Choisissez une date dans moins d'un an."
+      fr: "Choisissez une date dans l'année qui vient."
     date_placeholder:
       en: "MM/DD/YYYY"
       fr: "JJ/MM/AAAA"
@@ -227,7 +227,7 @@ planner:
       fr: "Message programmé non envoyé à %{name}"
     scheduled:
       en: "Message scheduled for %{when}"
-      fr: "Message programmé %{when}"
+      fr: "Message programmé pour %{when}"
     already_sent:
       en: "This message has already been sent"
       fr: "Ce message a déjà été envoyé"
@@ -235,7 +235,7 @@ planner:
       en: "This message is being sent"
       fr: "Ce message est en cours d'envoi"
     waiting_for_connection:
-      en: "The message will go out as soon as the connection is back"
+      en: "The message will go out as soon as you're back online"
       fr: "Le message partira dès le retour de la connexion"
   notification:
     body:
@@ -363,7 +363,7 @@ planner_view:
       fr: "Terminé"
     snooze:
       en: "Snooze 1 hour"
-      fr: "Reporter d'1 h"
+      fr: "Reporter d'une heure"
     edit:
       en: "Edit"
       fr: "Modifier"

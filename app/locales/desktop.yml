@@ -35,7 +35,7 @@ login:
     fr: "Connexion à Messenger"
   instructions:
     en: "Sign in to Messenger here. Pinson picks up the session automatically; your password stays on this page."
-    fr: "Connecte-toi à Messenger ici. Pinson récupère la session automatiquement ; ton mot de passe reste dans cette page."
+    fr: "Connectez-vous à Messenger ici. Pinson récupère la session automatiquement ; votre mot de passe reste dans cette page."
   opening:
     en: "Opening Messenger…"
     fr: "Ouverture de Messenger…"
@@ -43,8 +43,8 @@ login:
     en: "Built-in browser unavailable: %{error}"
     fr: "Navigateur intégré indisponible : %{error}"
   window_failed:
-    en: "Could not open the sign-in window: %{error}"
-    fr: "Fenêtre de connexion impossible : %{error}"
+    en: "Couldn't open the sign-in window: %{error}"
+    fr: "Impossible d'ouvrir la fenêtre de connexion : %{error}"
 video_window:
   title:
     en: "Video"
@@ -62,10 +62,10 @@ diagnostics:
       fr: "Diagnostic Pinson\nGénéré le : %{generated}\nVersion : %{version}%{installation}\nSystème : %{system}\nMode démo : %{demo}\nConnexion : %{link}"
     not_installed:
       en: "(not installed)"
-      fr: "(hors installation)"
+      fr: "(non installée)"
     bridge_title:
       en: "Bridge:"
-      fr: "Pont :"
+      fr: "Bridge :"
     bridge_unavailable:
       en: "unavailable (%{reason})"
       fr: "indisponible (%{reason})"

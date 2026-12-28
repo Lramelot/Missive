@@ -1527,9 +1527,9 @@ mod tests {
     fn presets_speak_english() {
         let _guard = crate::i18n::scoped("en");
         let presets = schedule_presets(at(2026, 11, 18, 10, 0));
-        assert_eq!(presets[0].0, "Tonight at 20:00");
-        assert_eq!(presets[1].0, "Tomorrow at 8:00");
-        assert_eq!(presets[2].0, "Monday at 9:00");
+        assert_eq!(presets[0].0, "Tonight at 8:00 PM");
+        assert_eq!(presets[1].0, "Tomorrow at 8:00 AM");
+        assert_eq!(presets[2].0, "Monday at 9:00 AM");
         assert_eq!(reminder_presets(at(2026, 11, 18, 21, 0))[0].0, "In 1 hour");
     }
 

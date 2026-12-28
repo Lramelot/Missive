@@ -3,7 +3,7 @@ compose:
   offline:
     expired:
       en: "Not sent, no connection"
-      fr: "Non envoyé, connexion absente"
+      fr: "Non envoyé, pas de connexion"
     cancelled:
       en: "Sending cancelled"
       fr: "Envoi annulé"
@@ -43,7 +43,7 @@ compose:
       en: "Couldn't add the reaction"
       fr: "Réaction impossible"
     send_unconfirmed:
-      en: "Sending not confirmed by Meta"
+      en: "Meta didn't confirm it was sent"
       fr: "Envoi non confirmé par Meta"
     send_failed:
       en: "Sending failed"
@@ -72,7 +72,7 @@ composer:
       fr: "Les emojis que vous utilisez apparaîtront ici."
     hover_hint:
       en: "Hover over an emoji to preview it"
-      fr: "Survolez un emoji pour l'aperçu"
+      fr: "Survolez un emoji pour en voir l'aperçu"
   context:
     editing:
       en: "Editing message"
@@ -102,8 +102,8 @@ composer:
       fr: "Voir"
   discreet:
     notice:
-      en: "Discreet reading — the sender doesn't know you've read it"
-      fr: "Lecture discrète — l'expéditeur ne sait pas que vous avez lu"
+      en: "Reading discreetly: the sender doesn't know you've read it"
+      fr: "Lecture discrète : l'expéditeur ne sait pas que vous avez lu"
     mark_read:
       en: "Mark as read"
       fr: "Marquer comme lu"

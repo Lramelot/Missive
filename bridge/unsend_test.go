@@ -271,9 +271,9 @@ func TestExportShowsDeletedLabelWithContent(t *testing.T) {
 	}
 	for _, locale := range []string{"fr", "en"} {
 		doc.Locale = locale
-		label, removed := "Ce message a été supprimé", "Message retiré"
+		label, removed := "Ce message a été retiré", "Message retiré"
 		if locale == "en" {
-			label, removed = "This message was deleted", "Message removed"
+			label, removed = "This message was unsent", "Message unsent"
 		}
 		var md, page strings.Builder
 		if err := renderExportMarkdown(&md, doc); err != nil {

@@ -20,7 +20,7 @@ settings:
       en: "APPEARANCE"
       fr: "APPARENCE"
     threads:
-      en: "CONVERSATIONS"
+      en: "CHATS"
       fr: "DISCUSSIONS"
     updates:
       en: "UPDATES"
@@ -46,8 +46,8 @@ settings:
       fr: "Sinon, la notification indique seulement « Nouveau message »."
   keywords:
     title:
-      en: "Override keywords"
-      fr: "Mots-clés qui passent outre"
+      en: "Priority keywords"
+      fr: "Mots-clés prioritaires"
     description:
       en: "A message containing any of these words notifies you even when muted or during quiet hours. Case and accents are ignored."
       fr: "Un message contenant l'un de ces mots vous notifie même en sourdine ou pendant les heures calmes. Majuscules et accents sont ignorés."
@@ -98,8 +98,8 @@ settings:
       en: "Cancel"
       fr: "Annuler"
     error_invalid_time:
-      en: "Invalid time, for example 22:30."
-      fr: "Heure invalide, par exemple 22:30."
+      en: "Invalid time. Use a format like 22:30."
+      fr: "Heure invalide. Format attendu : 22:30."
     error_same_time:
       en: "Start and end must be different."
       fr: "Le début et la fin doivent être différents."
@@ -139,7 +139,7 @@ settings:
       en: "shortcut, for example address"
       fr: "raccourci, par exemple adresse"
     text_label:
-      en: "Text, over several lines if needed"
+      en: "Text. Several lines are fine."
       fr: "Texte, sur plusieurs lignes si besoin"
     text_placeholder:
       en: "Text inserted into the message"
@@ -173,8 +173,8 @@ settings:
       en: "Send read receipts"
       fr: "Envoyer les confirmations de lecture"
     read_receipts_description:
-      en: "When off, you read discreetly: the sender cannot see that you have read the message. Replying or choosing “Mark as read” tells them."
-      fr: "Désactivé, vous lisez en toute discrétion : l'expéditeur ne voit pas que vous avez lu. Répondre ou choisir « Marquer comme lu » le lui indique."
+      en: "When off, the sender can't see that you've read a message. Replying or choosing “Mark as read” still lets them know."
+      fr: "Si l'option est désactivée, l'expéditeur ne voit pas que vous avez lu son message. Répondre ou choisir « Marquer comme lu » le lui indique quand même."
     typing_title:
       en: "Show when I'm typing"
       fr: "Indiquer quand j'écris"
@@ -187,7 +187,7 @@ settings:
       fr: "Garder Pinson dans la zone de notification"
     tray_description:
       en: "Closing the window hides it instead of quitting."
-      fr: "Fermer la fenêtre la masque au lieu de quitter."
+      fr: "À la fermeture, la fenêtre est masquée et Pinson reste ouvert."
     autostart_title:
       en: "Launch at startup"
       fr: "Lancer au démarrage"
@@ -243,14 +243,14 @@ settings:
       en: "Archived in Pinson"
       fr: "Archivées dans Pinson"
     archived_none:
-      en: "No locally archived conversations."
-      fr: "Aucune discussion archivée localement."
+      en: "No archived chats."
+      fr: "Aucune discussion archivée."
     archived_hidden:
       one:
-        en: "%{count} conversation hidden from “All” until the next message."
+        en: "%{count} chat hidden from “All” until the next message."
         fr: "%{count} discussion masquée de « Toutes » jusqu'au prochain message."
       other:
-        en: "%{count} conversations hidden from “All” until the next message."
+        en: "%{count} chats hidden from “All” until the next message."
         fr: "%{count} discussions masquées de « Toutes » jusqu'au prochain message."
     unarchive_all:
       en: "Unarchive all"
@@ -260,14 +260,14 @@ settings:
       en: "Check automatically"
       fr: "Vérifier automatiquement"
     auto_description:
-      en: "Looks for published versions at startup."
-      fr: "Interroge les versions publiées au démarrage."
+      en: "Looks for a new version at startup."
+      fr: "Recherche une nouvelle version au démarrage."
     version:
       en: "Version %{version}"
       fr: "Version %{version}"
     not_installed:
       en: "· not installed, no automatic updates"
-      fr: "· hors installation, pas de mise à jour automatique"
+      fr: "· non installée, pas de mise à jour automatique"
     downloading:
       en: "Downloading version %{version}…"
       fr: "Téléchargement de la version %{version}…"
@@ -276,7 +276,7 @@ settings:
       fr: "Redémarrer pour passer en %{version}"
     check_now:
       en: "Check now"
-      fr: "Rechercher maintenant"
+      fr: "Vérifier maintenant"
   diagnostic:
     title:
       en: "Help and diagnostics"
@@ -322,10 +322,10 @@ system:
       en: "Update failed"
       fr: "Mise à jour impossible"
     launch_at_login_failed:
-      en: "Could not set launch at startup"
-      fr: "Lancement au démarrage impossible"
+      en: "Couldn't change the launch at startup setting"
+      fr: "Impossible de modifier le lancement au démarrage"
     logout_failed:
-      en: "Could not sign out"
+      en: "Couldn't sign out"
       fr: "Déconnexion impossible"
   diagnostic:
     link_connecting:
@@ -345,4 +345,4 @@ system:
       fr: "pas de réponse"
     bridge_not_started:
       en: "bridge not started"
-      fr: "pont non démarré"
+      fr: "bridge non démarré"

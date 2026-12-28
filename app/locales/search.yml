@@ -185,7 +185,7 @@ overlays:
       fr: "Chargement de l'historique…"
     load_more:
       en: "Load older"
-      fr: "Charger plus ancien"
+      fr: "Charger les plus anciens"
     empty:
       en: "Nothing shared here."
       fr: "Rien de partagé ici."
@@ -213,7 +213,7 @@ overlays:
         fr: "%{count} éléments"
     count_more:
       en: "%{label} · scroll to see more"
-      fr: "%{label} · défile pour en voir plus"
+      fr: "%{label} · faites défiler pour en voir plus"
   size:
     bytes:
       en: "%{size} B"
@@ -444,7 +444,7 @@ thread_dialogs:
       en: "Open folder"
       fr: "Ouvrir le dossier"
     retry:
-      en: "Try again"
+      en: "Retry"
       fr: "Réessayer"
     no_dir:
       en: "No folder chosen"
@@ -456,8 +456,8 @@ thread_dialogs:
       en: "Include media"
       fr: "Inclure les médias"
     media_hint:
-      en: "Photos, videos, files and voice messages, in a folder next to it"
-      fr: "Photos, vidéos, fichiers et messages vocaux, dans un dossier à côté"
+      en: "Photos, videos, files and voice messages, in a folder next to the export"
+      fr: "Photos, vidéos, fichiers et messages vocaux, dans un dossier à côté de l'export"
     destination:
       en: "Destination folder"
       fr: "Dossier de destination"
