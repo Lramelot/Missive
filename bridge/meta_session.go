@@ -159,6 +159,8 @@ func (b *MetaBackend) resetAccountState() {
 	b.presenceE2EE.Store(0)
 	b.clearReadSent()
 	b.catchUps.Clear()
+	b.checks.Clear()
+	b.unreadableTries.Clear()
 	b.gapCursors.Clear()
 	b.opened.Clear()
 	b.archivedLive.Clear()
@@ -168,8 +170,12 @@ func (b *MetaBackend) resetAccountState() {
 	b.threadListMS.Store(0)
 	b.pending.clear()
 	b.forgetFullReconnects()
+	b.refusals.forget()
+	b.latestByMessage.Store(false)
 	b.mu.Lock()
 	b.historyBackup = nil
+	b.silences, b.silentReload = 0, time.Time{}
+	b.lsRevives, b.lsRevived = 0, time.Time{}
 	b.mu.Unlock()
 	if err := os.RemoveAll(b.cachePath(mediaDirName)); err != nil {
 		b.log.Warn().Err(err).Msg("Failed to delete media cache")

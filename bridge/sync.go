@@ -19,7 +19,12 @@ const (
 	syncGroupInbox        = 1
 	syncGroupE2EE         = 95
 	threadRefreshTimeout  = 25 * time.Second
+	listAnswerTimeout     = 8 * time.Second
+	silenceConfirmDelay   = 15 * time.Second
+	silentReloadInterval  = 6 * time.Hour
 	maxInboxThreadPages   = 5
+	maxMissedThreadPages  = 10
+	listedSlack           = 5 * time.Minute
 	maxE2EEThreadPages    = 10
 	contactBatchSize      = 10
 	maxContactsPerSync    = 200
@@ -75,6 +80,7 @@ func (b *MetaBackend) finishSync() {
 
 func (b *MetaBackend) runSync(ctx context.Context, client *messagix.Client, first, announce bool) {
 	defer b.finishSync()
+	startedMS := time.Now().UnixMilli()
 	refreshCtx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
 	expired := b.refreshThreads(refreshCtx, client)
 	cancel()
@@ -85,9 +91,10 @@ func (b *MetaBackend) runSync(ctx context.Context, client *messagix.Client, firs
 		b.emitReady()
 	}
 	b.saveState(client, true)
-	if expired && b.fullReconnect("page tokens expired", true) {
+	if expired && b.fullReconnect("thread list unavailable", true) {
 		return
 	}
+	b.readMissedThreads(ctx, client, min(startedMS, b.store.NewestActivity()))
 	previousHeavy := b.lastHeavySync.Load()
 	heavy := b.shouldRunHeavySync(first)
 	threads := b.e2eeThreads()
@@ -151,12 +158,14 @@ func (b *MetaBackend) refreshPeriodically() {
 		return
 	}
 	defer b.finishSync()
+	startedMS := time.Now().UnixMilli()
 	refreshCtx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
 	expired := b.refreshThreads(refreshCtx, client)
 	cancel()
-	if expired && b.fullReconnect("page tokens expired", true) {
+	if expired && b.fullReconnect("thread list unavailable", true) {
 		return
 	}
+	b.readMissedThreads(ctx, client, min(startedMS, b.store.NewestActivity()))
 	if ctx.Err() == nil {
 		b.catchUpStaleThreads()
 	}
@@ -290,6 +299,7 @@ func (b *MetaBackend) shouldRunHeavySync(first bool) bool {
 }
 
 func (b *MetaBackend) refreshThreads(ctx context.Context, client *messagix.Client) (tokensExpired bool) {
+	b.inboxEnd.Store(nil)
 	if b.refreshFn != nil {
 		return b.refreshFn(ctx, client)
 	}
@@ -297,33 +307,198 @@ func (b *MetaBackend) refreshThreads(ctx context.Context, client *messagix.Clien
 		b.log.Warn().Err(err).Msg("Failed to sync encrypted thread list")
 		tokensExpired = errors.Is(err, types.ErrPleaseReloadPage)
 	}
-	for _, syncGroup := range []int{syncGroupInbox} {
-		task := &socket.FetchThreadsTask{
-			ParentThreadKey:            -1,
-			ReferenceThreadKey:         0,
-			ReferenceActivityTimestamp: firstPageActivityRef,
-			SyncGroup:                  syncGroup,
-		}
-		if syncGroup == syncGroupInbox {
-			task.Cursor = client.GetCursor(syncGroupInbox)
-		}
-		tbl, err := client.ExecuteTasks(ctx, task)
-		if err != nil {
-			b.log.Warn().Err(err).Int("sync_group", syncGroup).Msg("Failed to refresh thread list")
-			continue
-		}
-		if tbl == nil {
-			continue
-		}
-		b.log.Debug().
-			Int("sync_group", syncGroup).
-			Int("thread_rows", len(tbl.LSDeleteThenInsertThread)+len(tbl.LSUpdateOrInsertThread)).
-			Int("thread_ranges", len(tbl.LSUpsertSyncGroupThreadsRange)).
-			Msg("Refreshed first page of threads")
-		b.handleTable(tbl, modeHistory)
-		client.PostHandlePublishResponse(tbl)
+	end, silent, err := b.requestThreads(ctx, client, 0, firstPageActivityRef)
+	if err != nil {
+		b.log.Warn().Err(err).Msg("Failed to refresh thread list")
+	} else if silent {
+		b.confirmSilence(client)
 	}
+	b.inboxEnd.Store(end)
 	return tokensExpired
+}
+
+func (b *MetaBackend) connectedSince(client *messagix.Client) int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.client != client || b.connState != StateConnected {
+		return 0
+	}
+	return b.lsUpMS
+}
+
+func (b *MetaBackend) confirmSilence(client *messagix.Client) {
+	received, since := b.streamTables.Load(), b.connectedSince(client)
+	if since == 0 {
+		return
+	}
+	life := b.lifeCtx()
+	goSafe(b.log, "silent_stream", func() {
+		if b.sleep(life, silenceConfirmDelay) && b.streamTables.Load() == received && b.connectedSince(client) == since {
+			b.onSilence(client, time.Now())
+		}
+	})
+}
+
+func (b *MetaBackend) onSilence(client lsSocket, now time.Time) {
+	b.mu.Lock()
+	b.silences++
+	reload := b.silences > 1 && now.Sub(b.silentReload) >= silentReloadInterval
+	revive := b.silences == 1 && b.mayReviveLocked(now)
+	b.mu.Unlock()
+	b.log.Warn().Bool("reload", reload).Bool("reconnect", revive).Msg("Meta did not answer the thread list request")
+	if revive {
+		client.ForceReconnect()
+	}
+	if reload && b.fullReconnect("live stream silent", true) {
+		b.mu.Lock()
+		b.silentReload = now
+		b.mu.Unlock()
+	}
+}
+
+func (b *MetaBackend) requestThreads(ctx context.Context, client *messagix.Client, key, activityMS int64) (end *table.LSUpsertSyncGroupThreadsRange, silent bool, err error) {
+	for len(b.listRanges) > 0 {
+		<-b.listRanges
+	}
+	received := b.streamTables.Load()
+	tbl, err := b.executeSendTasks(ctx, client, &socket.FetchThreadsTask{
+		ParentThreadKey:            -1,
+		ReferenceThreadKey:         key,
+		ReferenceActivityTimestamp: activityMS,
+		SyncGroup:                  syncGroupInbox,
+		Cursor:                     client.GetCursor(syncGroupInbox),
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if tbl != nil {
+		b.handleTable(tbl, modeHistory)
+		if lsTaskFailure(tbl) != nil {
+			return nil, false, errors.New("Meta rejected the thread list request")
+		}
+		client.PostHandlePublishResponse(threadRangesOnly(tbl))
+		end = inboxRange(tbl)
+		if end != nil || len(tbl.LSDeleteThenInsertThread)+len(tbl.LSUpdateOrInsertThread) > 0 {
+			return end, false, nil
+		}
+	}
+	timer := time.NewTimer(b.listWait)
+	defer timer.Stop()
+	for {
+		select {
+		case end = <-b.listRanges:
+			if !end.HasMoreBefore || end.MinLastActivityTimestampMS < activityMS {
+				return end, false, nil
+			}
+		case <-timer.C:
+			return nil, b.streamTables.Load() == received, nil
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+	}
+}
+
+func (b *MetaBackend) noteStreamTable(tbl *table.LSTable) {
+	blocks := tbl.GetLSExecuteFirstBlockForSyncTransactionV4()
+	if len(blocks) > 0 && !slices.ContainsFunc(blocks, func(block *table.LSExecuteFirstBlockForSyncTransactionV4) bool {
+		return block.DatabaseID == syncGroupInbox
+	}) {
+		return
+	}
+	b.streamTables.Add(1)
+	b.mu.Lock()
+	b.silences = 0
+	b.mu.Unlock()
+	if end := inboxRange(tbl); end != nil {
+		select {
+		case b.listRanges <- end:
+		default:
+		}
+	}
+}
+
+func threadRangesOnly(tbl *table.LSTable) *table.LSTable {
+	return &table.LSTable{LSUpsertSyncGroupThreadsRange: tbl.LSUpsertSyncGroupThreadsRange}
+}
+
+func inboxRange(tbl *table.LSTable) *table.LSUpsertSyncGroupThreadsRange {
+	for _, r := range tbl.LSUpsertSyncGroupThreadsRange {
+		if r.SyncGroup == syncGroupInbox && (r.ParentThreadKey == -1 || r.ParentThreadKey == 0 && !r.HasMoreBefore) {
+			return r
+		}
+	}
+	return nil
+}
+
+func (b *MetaBackend) readMissedThreads(ctx context.Context, client *messagix.Client, startedMS int64) {
+	end := b.inboxEnd.Swap(nil)
+	if end == nil {
+		return
+	}
+	since := b.store.Listed() - listedSlack.Milliseconds()
+	rest, ok := b.readThreadsUntil(ctx, client, end, since)
+	if !ok || ctx.Err() != nil || !b.isCurrent(client) {
+		return
+	}
+	later := b.store.ListRest()
+	if rest != nil && since > 0 {
+		if later != nil {
+			since = min(since, later.SinceMS)
+		}
+		b.store.SetListRest(restOfList(rest, since))
+		later = nil
+	}
+	b.store.SetListed(startedMS)
+	b.persistSoon()
+	if later == nil {
+		return
+	}
+	rest, ok = b.readThreadsUntil(ctx, client, &table.LSUpsertSyncGroupThreadsRange{MinThreadKey: later.Key, MinLastActivityTimestampMS: later.ActivityMS, HasMoreBefore: true}, later.SinceMS)
+	if !ok || ctx.Err() != nil || !b.isCurrent(client) {
+		return
+	}
+	b.store.SetListRest(restOfList(rest, later.SinceMS))
+	b.persistSoon()
+}
+
+type unreadList struct {
+	Key        int64 `json:"key"`
+	ActivityMS int64 `json:"activity_ms"`
+	SinceMS    int64 `json:"since_ms"`
+}
+
+func restOfList(end *table.LSUpsertSyncGroupThreadsRange, sinceMS int64) *unreadList {
+	if end == nil {
+		return nil
+	}
+	return &unreadList{Key: end.MinThreadKey, ActivityMS: end.MinLastActivityTimestampMS, SinceMS: sinceMS}
+}
+
+func (b *MetaBackend) readThreadsUntil(ctx context.Context, client *messagix.Client, end *table.LSUpsertSyncGroupThreadsRange, sinceMS int64) (rest *table.LSUpsertSyncGroupThreadsRange, ok bool) {
+	for page := 0; end.HasMoreBefore && end.MinLastActivityTimestampMS > sinceMS; page++ {
+		if page == maxMissedThreadPages {
+			return end, true
+		}
+		if !b.sleep(ctx, threadPageDelay) {
+			return nil, false
+		}
+		next := b.readThreadsBefore(ctx, client, end)
+		if next == nil || next.HasMoreBefore && next.MinLastActivityTimestampMS >= end.MinLastActivityTimestampMS {
+			return nil, false
+		}
+		end = next
+	}
+	return nil, true
+}
+
+func (b *MetaBackend) readThreadsBefore(ctx context.Context, client *messagix.Client, end *table.LSUpsertSyncGroupThreadsRange) *table.LSUpsertSyncGroupThreadsRange {
+	ctx, cancel := context.WithTimeout(ctx, threadRefreshTimeout)
+	defer cancel()
+	next, _, err := b.requestThreads(ctx, client, end.MinThreadKey, end.MinLastActivityTimestampMS)
+	if err != nil {
+		b.log.Warn().Err(err).Msg("Failed to read the rest of the thread list")
+	}
+	return next
 }
 
 func (b *MetaBackend) paginateThreads(ctx context.Context, client *messagix.Client, syncGroup int64, maxPages int, wantMore func() bool) {
@@ -332,6 +507,7 @@ func (b *MetaBackend) paginateThreads(ctx context.Context, client *messagix.Clie
 		if wantMore != nil && !wantMore() {
 			return
 		}
+		gen := client.ThreadRangeGeneration(syncGroup)
 		keyStore, tbl, err := client.FetchMoreThreads(ctx, syncGroup)
 		if err != nil {
 			b.log.Warn().Err(err).Int64("sync_group", syncGroup).Msg("Failed to fetch more threads")
@@ -340,6 +516,9 @@ func (b *MetaBackend) paginateThreads(ctx context.Context, client *messagix.Clie
 			return
 		}
 		b.handleTable(tbl, modeHistory)
+		waitCtx, cancel := context.WithTimeout(ctx, b.listWait)
+		_ = client.WaitForThreadRange(waitCtx, syncGroup, gen)
+		cancel()
 		if keyStore == nil || !keyStore.HasMoreBefore || keyStore.MinThreadKey == prevMin {
 			return
 		}

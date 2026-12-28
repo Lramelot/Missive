@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"math"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -54,6 +56,16 @@ const (
 	staleCatchUpDelay = 8 * time.Second
 	catchUpFreshPages = 10
 	catchUpMaxPages   = 40
+	checkInterval     = 5 * time.Minute
+	checkRetryDelay   = time.Minute
+	gapMarginMS       = 10_000
+	lateLiveDelay     = 2 * time.Minute
+	reviveInterval    = 30 * time.Minute
+	reviveMax         = 8 * time.Hour
+	reviveMemory      = 24 * time.Hour
+	refusalLimit      = 2
+	refusalPause      = time.Minute
+	refusalPauseMax   = 30 * time.Minute
 )
 
 var catchUpRetryDelays = []time.Duration{15 * time.Second, time.Minute, 5 * time.Minute}
@@ -63,6 +75,51 @@ type pageResult struct {
 	oldestMS int64
 	oldestID string
 	hasMore  bool
+	newestMS int64
+}
+
+type historyRefusals struct {
+	mu      sync.Mutex
+	threads map[string]bool
+	until   time.Time
+	pauses  int
+}
+
+func (r *historyRefusals) paused(now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return now.Before(r.until)
+}
+
+func (r *historyRefusals) note(threadID string, now time.Time) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Before(r.until) {
+		return 0
+	}
+	if r.threads == nil {
+		r.threads = make(map[string]bool)
+	}
+	r.threads[threadID] = true
+	if len(r.threads) < refusalLimit {
+		return 0
+	}
+	pause := min(refusalPause<<min(r.pauses, 10), refusalPauseMax)
+	r.threads, r.until = nil, now.Add(pause)
+	r.pauses++
+	return pause
+}
+
+func (r *historyRefusals) lift() {
+	r.mu.Lock()
+	r.until = time.Time{}
+	r.mu.Unlock()
+}
+
+func (r *historyRefusals) forget() {
+	r.mu.Lock()
+	r.threads, r.until, r.pauses = nil, time.Time{}, 0
+	r.mu.Unlock()
 }
 
 type catchUpTry struct {
@@ -83,8 +140,11 @@ func (b *MetaBackend) freezeGapFloors() {
 
 func (b *MetaBackend) catchUpStaleThreads() {
 	for _, view := range b.store.ListThreads(0) {
-		if rec, ok := b.store.Thread(view.ID); ok && b.needsCatchUp(rec) {
-			b.startCatchUp(rec)
+		if rec, ok := b.store.Thread(view.ID); ok {
+			if b.needsCatchUp(rec) {
+				b.startCatchUp(rec)
+			}
+			b.retryUnreadable(rec)
 		}
 	}
 }
@@ -100,29 +160,99 @@ func (b *MetaBackend) needsCatchUp(rec threadRec) bool {
 	if rec.LastActivityMS <= latest+catchUpSlackMS {
 		return false
 	}
-	try, ok := b.catchUps.Load(rec.ID)
-	return !ok || try.(*catchUpTry).activityMS < rec.LastActivityMS
+	return !b.triedFor(rec)
 }
 
-func (b *MetaBackend) startCatchUp(rec threadRec) {
+func (b *MetaBackend) needsCheck(threadID string) bool {
+	due, known := b.checks.Load(threadID)
+	return !known || time.Now().UnixMilli() >= due.(int64)
+}
+
+func (b *MetaBackend) planCheck(threadID string, delay time.Duration) {
+	b.checks.Store(threadID, time.Now().Add(delay).UnixMilli())
+}
+
+func (b *MetaBackend) startCatchUp(rec threadRec) { b.queueCatchUp(rec, false) }
+
+func (b *MetaBackend) queueCatchUp(rec threadRec, asked bool) {
+	paused := func() bool { return !asked && !rec.E2EE && b.refusals.paused(time.Now()) }
+	if paused() {
+		b.catchUps.Delete(rec.ID)
+		return
+	}
 	key := rec.ID + "|latest"
 	if _, running := b.backfills.LoadOrStore(key, true); running {
 		return
 	}
 	gen := b.generation()
 	b.runLimited(key, "catch_up", func(ctx context.Context) {
+		if paused() {
+			b.catchUps.Delete(rec.ID)
+			return
+		}
 		b.runCatchUp(ctx, rec, gen)
+	})
+}
+
+func (b *MetaBackend) noteRefusal(threadID string) {
+	pause := b.refusals.note(threadID, time.Now())
+	if pause == 0 {
+		return
+	}
+	b.log.Warn().Dur("pause", pause).Msg("Several requests for message history failed, pausing")
+	life, gen := b.lifeCtx(), b.generation()
+	goSafe(b.log, "history_pause", func() {
+		if b.sleep(life, pause) && b.generation() == gen {
+			b.catchUpStaleThreads()
+		}
 	})
 }
 
 func (b *MetaBackend) runCatchUp(ctx context.Context, rec threadRec, gen uint64) {
 	oldest, _ := b.store.OldestMessage(rec.ID)
 	fresh, ok := b.fillGap(ctx, rec, b.latestPage(), b.pageBefore())
-	if !ok || b.generation() != gen {
+	if b.generation() != gen {
 		return
 	}
+	if !ok {
+		b.planCheck(rec.ID, checkRetryDelay)
+		if rec.E2EE || !b.refusals.paused(time.Now()) {
+			b.settleCatchUp(rec, gen)
+		}
+		return
+	}
+	b.planCheck(rec.ID, checkInterval)
 	b.settleCatchUp(rec, gen)
 	b.emitCaughtUp(rec.ID, fresh, b.missedSince(rec, oldest.TimestampMS))
+	if _, client, ok := b.liveConnection(); ok && !rec.E2EE {
+		b.reviveLS(client, fresh, time.Now())
+	}
+}
+
+func (b *MetaBackend) reviveLS(client lsSocket, fresh []Message, now time.Time) {
+	b.mu.Lock()
+	since := b.lsUpMS + lateLiveDelay.Milliseconds()
+	silent := slices.ContainsFunc(fresh, func(m Message) bool {
+		return m.TimestampMS > since && m.TimestampMS < now.Add(-lateLiveDelay).UnixMilli()
+	}) && b.mayReviveLocked(now)
+	b.mu.Unlock()
+	if silent {
+		b.log.Warn().Msg("Messages were not delivered live, reconnecting")
+		client.ForceReconnect()
+	}
+}
+
+func (b *MetaBackend) mayReviveLocked(now time.Time) bool {
+	ago := now.Sub(b.lsRevived)
+	if ago >= reviveMemory {
+		b.lsRevives = 0
+	}
+	if b.lsRevives > 0 && ago < min(reviveInterval<<min(b.lsRevives-1, 10), reviveMax) {
+		return false
+	}
+	b.lsRevived = now
+	b.lsRevives++
+	return true
 }
 
 func (b *MetaBackend) markSeen() {
@@ -211,7 +341,7 @@ func (b *MetaBackend) fillGap(ctx context.Context, rec threadRec, latest func(ct
 			stored = count
 			freshPages++
 		}
-		if floor == 0 || !page.hasMore || (page.oldestMS > 0 && page.oldestMS <= floor) {
+		if floor == 0 || !page.hasMore || (page.oldestMS > 0 && page.oldestMS <= floor-gapMarginMS) {
 			b.store.ClearGapFloor(rec.ID, freezes)
 			b.gapCursors.Delete(rec.ID)
 			break
@@ -229,6 +359,10 @@ func (b *MetaBackend) fillGap(ctx context.Context, rec threadRec, latest func(ct
 		}
 		page = before(ctx, rec, ref)
 		if !page.ok || (page.hasMore && page.oldestMS >= ref.TimestampMS) {
+			if ref.TimestampMS <= floor && (page.ok || !rec.E2EE && b.connectedSince(b.currentClient()) != 0) {
+				b.store.ClearGapFloor(rec.ID, freezes)
+				b.gapCursors.Delete(rec.ID)
+			}
 			break
 		}
 	}

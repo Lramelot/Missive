@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -89,6 +90,10 @@ func (b *MetaBackend) liveConnection() (context.Context, *messagix.Client, bool)
 }
 
 func (b *MetaBackend) Wake(ctx context.Context) error {
+	b.catchUps.Clear()
+	b.checks.Clear()
+	b.refusals.lift()
+	b.latestByMessage.Store(false)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.cookies == nil || b.reconnecting || time.Since(b.lastWake) < wakeInterval {
@@ -355,6 +360,9 @@ func (b *MetaBackend) connectOnce(ctx context.Context) error {
 }
 
 func (b *MetaBackend) teardown(saveState bool) (wasConnected bool) {
+	if client := b.currentClient(); client != nil && saveState {
+		b.saveState(client, true)
+	}
 	b.mu.Lock()
 	client := b.client
 	cancel := b.connCancel
@@ -371,14 +379,10 @@ func (b *MetaBackend) teardown(saveState bool) (wasConnected bool) {
 	}
 	b.stopE2EE()
 	if client != nil {
+		b.stateMu.Lock()
+		b.droppedClient = client
+		b.stateMu.Unlock()
 		client.Disconnect()
-		if saveState {
-			b.saveState(client, true)
-		} else {
-			b.stateMu.Lock()
-			b.droppedClient = client
-			b.stateMu.Unlock()
-		}
 	}
 	return
 }
@@ -443,8 +447,14 @@ func (b *MetaBackend) handleMetaEvent(client *messagix.Client, ctx context.Conte
 	}
 	switch evt := rawEvt.(type) {
 	case *table.LSTable:
+		if slices.ContainsFunc(evt.GetLSExecuteFirstBlockForSyncTransactionV4(), func(block *table.LSExecuteFirstBlockForSyncTransactionV4) bool {
+			return block.DatabaseID == syncGroupInbox && block.SyncStatus == table.SyncStatusResync
+		}) {
+			b.freezeGapFloors()
+		}
 		b.handleTable(evt, modeLive)
 		client.PostHandlePublishResponse(evt)
+		b.noteStreamTable(evt)
 		b.saveState(client, false)
 	case *messagix.ConnectedEvent:
 		b.onConnected(client)
@@ -484,6 +494,8 @@ func (b *MetaBackend) handleMetaEvent(client *messagix.Client, ctx context.Conte
 func (b *MetaBackend) onConnected(client *messagix.Client) {
 	b.lsCatchingUp.Store(false)
 	b.catchUps.Clear()
+	b.checks.Clear()
+	b.latestByMessage.Store(false)
 	b.mu.Lock()
 	b.connState = StateConnected
 	b.lsUpMS = time.Now().UnixMilli()

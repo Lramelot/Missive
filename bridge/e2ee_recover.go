@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ const (
 	maxRecoveryEntries  = 500
 	archivedLiveWindow  = 2 * time.Minute
 	otidTimestampOffset = 22
+	unreadablePages     = 5
 )
 
 var undecryptableDelays = []time.Duration{20 * time.Second, 90 * time.Second}
@@ -247,6 +249,69 @@ func (b *MetaBackend) recoverLatestPage(ctx context.Context, chat types.JID, gen
 	}
 	b.persistSoon()
 	b.emitCaughtUp(rec.ID, b.store.MessagesNotIn(rec.ID, math.MaxInt64, known), b.missedSince(rec, oldest.TimestampMS))
+}
+
+func (b *MetaBackend) noteUnreadable(info types.MessageInfo) {
+	if info.ID == "" || info.Category == "peer" || info.Timestamp.IsZero() || (info.Chat.Server != types.MessengerServer && info.Chat.Server != types.GroupServer) {
+		return
+	}
+	b.store.NoteUnreadable(b.ensureE2EEThread(info.Chat), info.ID, info.Timestamp.UnixMilli())
+	b.persistSoon()
+}
+
+func (b *MetaBackend) dueUnreadable(threadID string, now time.Time) map[string]int64 {
+	due := b.store.StillUnreadable(threadID)
+	maps.DeleteFunc(due, func(id string, ms int64) bool {
+		last, tried := b.unreadableTries.Load(id)
+		return tried && now.Sub(last.(time.Time)) < max(checkInterval, now.Sub(time.UnixMilli(ms))/2)
+	})
+	return due
+}
+
+func (b *MetaBackend) retryUnreadable(rec threadRec) {
+	if !b.historyEnrolled() || len(b.dueUnreadable(rec.ID, time.Now())) == 0 {
+		return
+	}
+	key := rec.ID + "|unreadable"
+	if _, running := b.backfills.LoadOrStore(key, true); running {
+		return
+	}
+	gen := b.generation()
+	b.runLimited(key, "retry_unreadable", func(ctx context.Context) {
+		_, svc, err := b.historyClient()
+		if err != nil {
+			return
+		}
+		known := b.store.MessageIDs(rec.ID)
+		oldest, _ := b.store.OldestMessage(rec.ID)
+		due := b.dueUnreadable(rec.ID, time.Now())
+		for pages := 0; len(due) > 0 && pages < unreadablePages; pages++ {
+			if pages > 0 && !b.sleep(ctx, backfillDelay) {
+				break
+			}
+			window, _ := b.store.OldestEncrypted(rec.ID)
+			before := window.TimestampMS
+			for _, ms := range due {
+				before = max(before, ms)
+			}
+			page, _ := b.fetchHistoryPage(ctx, svc, rec, before+1000, historyPageSize)
+			if b.generation() != gen {
+				return
+			}
+			if !page.ok {
+				break
+			}
+			for id, ms := range due {
+				if _, stored := b.store.FindMessage(id); stored || ms >= page.oldestMS || !page.hasMore || ms == before || before == window.TimestampMS {
+					b.unreadableTries.Store(id, time.Now())
+					delete(due, id)
+				}
+			}
+		}
+		b.store.StillUnreadable(rec.ID)
+		b.persistSoon()
+		b.emitCaughtUp(rec.ID, b.store.MessagesNotIn(rec.ID, math.MaxInt64, known), b.missedSince(rec, oldest.TimestampMS))
+	})
 }
 
 func payloadKind(evt *events.FBMessage) (kind string, technical bool) {

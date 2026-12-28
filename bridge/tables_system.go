@@ -136,6 +136,8 @@ var adminPatterns = []adminPattern{
 	{regexp.MustCompile(`^(.+?) named the group (.+?)\.?$`), "%s a renommé le groupe « %s »"},
 	{regexp.MustCompile(`^You changed the group photo\.?$`), "Vous avez changé la photo du groupe"},
 	{regexp.MustCompile(`^(.+?) changed the group photo\.?$`), "%s a changé la photo du groupe"},
+	{regexp.MustCompile(`^You added "?(.+?)"? to the poll(?:: .+)?\.?$`), "Vous avez ajouté « %s » au sondage"},
+	{regexp.MustCompile(`^(.+?) added "?(.+?)"? to the poll(?:: .+)?\.?$`), "%s a ajouté « %s » au sondage"},
 	{regexp.MustCompile(`^You added (.+?)(?: to the group)?\.?$`), "Vous avez ajouté %s"},
 	{regexp.MustCompile(`^(.+?) added (.+?)(?: to the group)?\.?$`), "%s a ajouté %s"},
 	{regexp.MustCompile(`^You removed (.+?) from the group\.?$`), "Vous avez retiré %s du groupe"},

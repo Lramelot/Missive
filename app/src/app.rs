@@ -1104,6 +1104,11 @@ impl MissiveApp {
 
     fn on_backfill(&mut self, backfill: BackfillEvent, latest: bool, cx: &mut Context<Self>) {
         let thread_id = backfill.thread_id;
+        if self.loading_threads.contains(&thread_id) || !self.messages.contains_key(&thread_id) {
+            for echo in &backfill.messages {
+                self.confirm_echo(echo, cx);
+            }
+        }
         if self.loading_threads.contains(&thread_id) {
             self.buffered_live
                 .entry(thread_id)
@@ -1496,6 +1501,7 @@ impl MissiveApp {
                         let whole = messages.len() < LOADED_MESSAGES;
                         this.older.entry(thread_id.clone()).or_default().whole = whole;
                         message_store::replay(&mut messages, buffered, whole);
+                        this.restore_bubbles(&thread_id, &mut messages);
                         let count = messages.len();
                         let target = this
                             .pending_scroll
@@ -1540,8 +1546,7 @@ impl MissiveApp {
         let limit = self
             .messages
             .get(&thread_id)
-            .map_or(1, Vec::len)
-            .clamp(1, LOADED_MESSAGES);
+            .map_or(1, |list| refresh_limit(list.len()));
         cx.spawn(async move |this, cx| {
             let result = bridge
                 .call::<Vec<Message>>(
@@ -1857,6 +1862,10 @@ pub(crate) fn action_error(err: &anyhow::Error) -> String {
 pub(crate) fn bridge_stopped(err: &anyhow::Error) -> bool {
     err.downcast_ref::<BridgeError>()
         .is_some_and(|bridge_error| bridge_error.code == "bridge_stopped")
+}
+
+fn refresh_limit(loaded: usize) -> usize {
+    loaded.max(1)
 }
 
 fn decode_event<T: serde::de::DeserializeOwned>(name: &str, data: serde_json::Value) -> Option<T> {
@@ -2309,5 +2318,57 @@ mod tests {
         });
         assert!(bridge_stopped(&stopped));
         assert!(!bridge_stopped(&anyhow::anyhow!("other")));
+    }
+
+    #[::core::prelude::v1::test]
+    fn reopening_a_thread_repairs_a_hole_older_than_its_last_80_messages() {
+        let row = |n: i64| Message {
+            id: format!("m{n:03}"),
+            thread_id: "t".into(),
+            timestamp_ms: n,
+            ..Message::default()
+        };
+        let stored: Vec<Message> = (0..150).map(row).collect();
+        let latest = |limit: usize| stored[stored.len() - limit.min(stored.len())..].to_vec();
+        let before = |before_ms: i64, limit: usize| {
+            let older: Vec<Message> =
+                stored.iter().filter(|m| m.timestamp_ms < before_ms).cloned().collect();
+            older[older.len() - limit.min(older.len())..].to_vec()
+        };
+        for hole in ["m140", "m060"] {
+            let mut list: Vec<Message> = (40..150).map(row).filter(|m| m.id != hole).collect();
+            let found = message_store::sort_backfill(&list, latest(refresh_limit(list.len())), true);
+            for message in found.newer {
+                let position = message_store::sorted_position(&list, message.timestamp_ms);
+                list.insert(position, message);
+            }
+            loop {
+                let oldest = list[0].timestamp_ms;
+                let page = before(library::older_page_before(oldest), library::OLDER_PAGE);
+                let (mut older, reached_start) = library::older_page_additions(&list, page, oldest);
+                older.append(&mut list);
+                list = older;
+                if reached_start {
+                    break;
+                }
+            }
+            assert!(list.is_sorted_by_key(|m| m.timestamp_ms));
+            assert!(list.iter().any(|m| m.id == hole), "{hole} never comes back");
+            assert_eq!(list.len(), stored.len());
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn one_undecodable_message_does_not_drop_its_neighbours() {
+        let data = json!({ "thread_id": "t", "messages": [
+            { "id": "a", "thread_id": "t", "timestamp_ms": 1 },
+            { "id": "b", "thread_id": "t", "timestamp_ms": 2, "attachments": [{ "kind": "image", "width": -1 }] },
+            { "id": "c", "thread_id": "t", "timestamp_ms": 3 },
+        ]});
+        let backfill = decode_event::<BackfillEvent>("messages_backfilled", data);
+        let ids: Vec<String> = backfill
+            .map(|b| b.messages.into_iter().map(|m| m.id).collect())
+            .unwrap_or_default();
+        assert!(ids.contains(&"a".to_string()) && ids.contains(&"c".to_string()), "got {ids:?}");
     }
 }

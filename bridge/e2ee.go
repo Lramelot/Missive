@@ -284,6 +284,7 @@ func (b *MetaBackend) resetE2EEDevice(ctx context.Context, cli *whatsmeow.Client
 		return
 	}
 	cli.Disconnect()
+	b.freezeGapFloors()
 	b.e2ee = nil
 	dev := b.waDevice
 	b.waDevice = nil
@@ -317,6 +318,9 @@ func (b *MetaBackend) handleWAEvent(ctx context.Context, client *messagix.Client
 			Stringer("chat", evt.Info.Chat).
 			Bool("unavailable", evt.IsUnavailable).
 			Msg("Received undecryptable E2EE message")
+		if evt.DecryptFailMode != events.DecryptFailHide {
+			b.noteUnreadable(evt.Info)
+		}
 		b.recoverUndecryptable(evt.Info)
 	case *events.ChatPresence:
 		if evt.Sender.User == b.store.SelfID() {

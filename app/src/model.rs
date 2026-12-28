@@ -8,6 +8,13 @@ where
     Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+fn pixels<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<i64>::deserialize(deserializer)?.and_then(|size| u32::try_from(size).ok()))
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct User {
     pub id: String,
@@ -306,9 +313,9 @@ pub struct Attachment {
     pub source: Option<String>,
     #[serde(default)]
     pub file_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "pixels")]
     pub width: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "pixels")]
     pub height: Option<u32>,
     #[serde(default)]
     pub gif: bool,

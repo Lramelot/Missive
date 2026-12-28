@@ -4,7 +4,7 @@ use std::{
 };
 
 use super::message_ops::is_local;
-use crate::model::Message;
+use crate::model::{Message, ReplyPreview};
 
 const ECHO_SLACK_MS: i64 = 1_000;
 pub(crate) const KEPT_RECENT_THREADS: usize = 8;
@@ -132,6 +132,30 @@ pub(crate) fn replay(messages: &mut Vec<Message>, buffered: Vec<Buffered>, whole
         }
     }
     messages.sort_by_key(|message| message.timestamp_ms);
+}
+
+pub(crate) fn quoted(list: &[Message], id: &str) -> Option<ReplyPreview> {
+    list.iter().find(|m| m.id == id).map(|quoted| ReplyPreview {
+        id: quoted.id.clone(),
+        sender_name: quoted.sender_name.clone(),
+        text: quoted.text.clone(),
+        kind: quoted.attachments.first().map(|a| a.kind.clone()),
+    })
+}
+
+pub(crate) fn missing_bubbles<'a>(
+    messages: &[Message],
+    waiting: impl Iterator<Item = &'a str>,
+) -> Vec<(i64, String)> {
+    let mut missing: Vec<(i64, u64, String)> = waiting
+        .filter(|id| !messages.iter().any(|m| m.client_id.as_deref() == Some(id)))
+        .filter_map(|id| {
+            let (sent_ms, number) = id.strip_prefix("local-")?.split_once('-')?;
+            Some((sent_ms.parse().ok()?, number.parse().ok()?, id.to_string()))
+        })
+        .collect();
+    missing.sort();
+    missing.into_iter().map(|(sent_ms, _, id)| (sent_ms, id)).collect()
 }
 
 #[derive(Default)]
@@ -514,5 +538,19 @@ mod tests {
             Some((2..2, 1))
         );
         assert_eq!(list_change(&ids(&["a"]), &ids(&["b"])), Some((0..1, 1)));
+    }
+
+    #[::core::prelude::v1::test]
+    fn unsent_bubbles_come_back_in_order_without_the_echoed_ones() {
+        let loaded = vec![echo("mid.1", 10, "local-10-1")];
+        let waiting = ["local-20-11", "local-20-9", "local-10-1", "local-15-2"];
+        assert_eq!(
+            missing_bubbles(&loaded, waiting.into_iter()),
+            [
+                (15, "local-15-2".to_string()),
+                (20, "local-20-9".to_string()),
+                (20, "local-20-11".to_string()),
+            ]
+        );
     }
 }

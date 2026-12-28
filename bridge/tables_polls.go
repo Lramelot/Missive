@@ -30,7 +30,7 @@ func (tc *tableContext) applyPoll(threadID string, wm *table.WrappedMessage) boo
 		if store.UpsertPoll(pollID, threadID, "", wm.PollQuestion, pollOptionsOf(wm.PollOptions), false) {
 			tc.pollChanged(pollID)
 		}
-		return true
+		return strings.TrimSpace(wm.Text) == ""
 	case table.PollEventVote:
 		voter := itoa(wm.SenderId)
 		selection := store.PollVotes(pollID, voter)

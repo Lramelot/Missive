@@ -357,7 +357,7 @@ impl MissiveApp {
             previous.is_none_or(|prev| message.timestamp_ms - prev.timestamp_ms > SEPARATOR_GAP_MS);
         let scale = self.settings.text_size.scale();
         let compact = self.settings.compact;
-        if message.system {
+        if is_system_line(message) {
             return render_system_line(message, separator, is_last, scale, compact, &p);
         }
         let first_in_run = separator || previous.is_none_or(|prev| !same_run(prev, message));
@@ -807,13 +807,7 @@ impl MissiveApp {
             parts.push(self.render_attachment(message, attachment, row, view, p, cx));
         }
 
-        let text_is_card_link = message.attachments.iter().any(|a| {
-            a.kind == "link"
-                && a.url.as_deref().is_some_and(|url| {
-                    let text = message.text.trim();
-                    text == url || find_urls(text).len() == 1 && text.len() < url.len() + 3
-                })
-        });
+        let text_is_card_link = text_is_card_link(message);
         let text_is_poll = message
             .poll
             .as_ref()
@@ -1668,6 +1662,23 @@ fn render_contact(attachment: &Attachment, p: &Palette) -> AnyElement {
         .into_any_element()
 }
 
+fn text_is_card_link(message: &Message) -> bool {
+    message.attachments.iter().any(|a| {
+        a.kind == "link"
+            && a.url.as_deref().is_some_and(|url| {
+                let text = message.text.trim();
+                let only_link = find_urls(text).first().is_some_and(|link| {
+                    link.start == 0 && text[link.end..].chars().all(|c| c.is_ascii_punctuation())
+                });
+                text == url || only_link && text.len() < url.len() + 3
+            })
+    })
+}
+
+fn is_system_line(message: &Message) -> bool {
+    message.system && (!message.text.is_empty() || message.attachments.is_empty())
+}
+
 fn render_system_line(
     message: &Message,
     separator: bool,
@@ -2053,9 +2064,9 @@ fn read_up_to(messages: &[Message], index: usize, read_ms: i64) -> bool {
 mod tests {
     use super::{
         delivery_label, host_of, is_emoji_only, is_last_outgoing, parse_hex_color, read_up_to,
-        same_run, shorten_url,
+        is_system_line, same_run, shorten_url, text_is_card_link,
     };
-    use crate::model::{Message, ReadReceipt};
+    use crate::model::{Attachment, Message, ReadReceipt};
 
     #[::core::prelude::v1::test]
     fn last_outgoing_is_found_without_scanning_older_rows() {
@@ -2244,5 +2255,46 @@ mod tests {
         assert!(is_emoji_only("😂😂"));
         assert!(!is_emoji_only("ok 👍"));
         assert!(!is_emoji_only(""));
+    }
+
+    fn with_card(text: &str, url: &str) -> Message {
+        Message {
+            text: text.into(),
+            attachments: vec![Attachment {
+                kind: "link".into(),
+                url: Some(url.into()),
+                ..Attachment::default()
+            }],
+            ..Message::default()
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_link_card_never_hides_the_words_around_the_link() {
+        for (text, url) in [
+            ("Regardez https://youtu.be/abc", "https://www.youtube.com/watch?v=abc"),
+            ("On se voit demain 18h ? https://youtu.be/abc", "https://youtu.be/abc?fbclid=IwY2xjawExampleExampleExampleExampleExample"),
+            ("a https://youtu.be/abc", "https://youtu.be/abc"),
+            ("https://youtu.be/abc ok", "https://www.youtube.com/watch?v=abc"),
+        ] {
+            assert!(!text_is_card_link(&with_card(text, url)), "hidden: {text}");
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_text_reduced_to_its_link_is_still_replaced_by_the_card() {
+        for (text, url) in [
+            ("https://youtu.be/abc", "https://youtu.be/abc"),
+            (" https://youtu.be/abc ", "https://www.youtube.com/watch?v=abc"),
+            ("https://fr.wikipedia.org/wiki/Paris_(Texas)", "https://fr.wikipedia.org/wiki/Paris_%28Texas%29"),
+        ] {
+            assert!(text_is_card_link(&with_card(text, url)), "shown twice: {text}");
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_system_message_without_text_still_shows_its_attachment() {
+        let message = Message { system: true, ..with_card("", "https://example.com/a") };
+        assert!(!is_system_line(&message), "the row only draws message.text, which is empty");
     }
 }

@@ -117,11 +117,23 @@ type MetaBackend struct {
 	latestPageFn      func(ctx context.Context, rec threadRec) pageResult
 	pageBeforeFn      func(ctx context.Context, rec threadRec, ref Message) pageResult
 	catchUps          sync.Map
+	checks            sync.Map
+	latestByMessage   atomic.Bool
+	refusals          historyRefusals
+	latestAsked       sync.Map
+	streamTables      atomic.Uint64
+	listWait          time.Duration
+	listRanges        chan *table.LSUpsertSyncGroupThreadsRange
+	lsRevived         time.Time
+	lsRevives         int
+	silences          int
+	silentReload      time.Time
 	gapCursors        sync.Map
 	opened            sync.Map
 	archivedLive      sync.Map
 	pending           pendingChanges
 	undecryptable     undecryptableJobs
+	unreadableTries   sync.Map
 	waThumbFn         func(ctx context.Context, ref waThumbRef) ([]byte, error)
 	appStateFn        func(task *socket.ReportAppStateTask)
 	taskFn            func(ctx context.Context, tasks ...socket.Task) (*table.LSTable, error)
@@ -132,6 +144,7 @@ type MetaBackend struct {
 	replayMu          sync.Mutex
 	missed            sync.Map
 	seenMS            atomic.Int64
+	inboxEnd          atomic.Pointer[table.LSUpsertSyncGroupThreadsRange]
 	threadListFn      func(ctx context.Context, client *messagix.Client) error
 	threadListAsked   atomic.Bool
 	threadListMS      atomic.Int64
@@ -192,6 +205,8 @@ func NewMetaBackend(dataDir, cacheDir string, out Emitter, log zerolog.Logger) (
 		backfillSem:  make(chan struct{}, maxConcurrentBackfills),
 		mediaLocks:   make(map[string]*mediaLock),
 		watchEvery:   watchInterval,
+		listWait:     listAnswerTimeout,
+		listRanges:   make(chan *table.LSUpsertSyncGroupThreadsRange, 16),
 	}
 	b.rootCtx, b.rootCancel = context.WithCancel(context.Background())
 	b.ordering = newOrderingEmitter(out, b.store)

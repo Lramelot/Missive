@@ -20,38 +20,39 @@ const maxPersistedMessagesPerThread = 300
 var writeStoreFile = writeSecretFile
 
 type threadRec struct {
-	ID              string          `json:"id"`
-	Name            string          `json:"name,omitempty"`
-	AvatarURL       string          `json:"avatar_url,omitempty"`
-	Snippet         string          `json:"snippet,omitempty"`
-	LastActivityMS  int64           `json:"last_activity_ms,omitempty"`
-	SnippetMS       int64           `json:"snippet_ms,omitempty"`
-	SnippetDeleted  bool            `json:"snippet_deleted,omitempty"`
-	LastReadMS      int64           `json:"last_read_ms,omitempty"`
-	SentReadMS      int64           `json:"sent_read_ms,omitempty"`
-	PendingReadMS   int64           `json:"pending_read_ms,omitempty"`
-	PendingMetaMS   int64           `json:"pending_meta_ms,omitempty"`
-	MetaReadMS      int64           `json:"meta_read_ms,omitempty"`
-	MarkedReadMS    int64           `json:"marked_read_ms,omitempty"`
-	UnreadCount     int             `json:"unread_count,omitempty"`
-	IsGroup         bool            `json:"is_group,omitempty"`
-	E2EE            bool            `json:"e2ee,omitempty"`
-	ThreadType      int64           `json:"thread_type,omitempty"`
-	PeerID          string          `json:"peer_id,omitempty"`
-	Members         map[string]bool `json:"members,omitempty"`
-	MuteExpireMS    int64           `json:"mute_expire_ms,omitempty"`
-	Folder          string          `json:"folder,omitempty"`
-	ThemeColor      string          `json:"theme_color,omitempty"`
-	ThemeID         int64           `json:"theme_id,omitempty"`
-	QuickEmoji      string          `json:"quick_emoji,omitempty"`
-	EphemeralTTLMS  int64           `json:"ephemeral_ttl_ms,omitempty"`
-	Pinned          []pinRec        `json:"pinned,omitempty"`
-	Admins          map[string]bool `json:"admins,omitempty"`
-	Blocked         bool            `json:"blocked,omitempty"`
-	EphemeralSeenMS int64           `json:"ephemeral_seen_ms,omitempty"`
-	Left            bool            `json:"left,omitempty"`
-	Leaving         bool            `json:"-"`
-	GapFloorMS      int64           `json:"gap_floor_ms,omitempty"`
+	ID              string           `json:"id"`
+	Name            string           `json:"name,omitempty"`
+	AvatarURL       string           `json:"avatar_url,omitempty"`
+	Snippet         string           `json:"snippet,omitempty"`
+	LastActivityMS  int64            `json:"last_activity_ms,omitempty"`
+	SnippetMS       int64            `json:"snippet_ms,omitempty"`
+	SnippetDeleted  bool             `json:"snippet_deleted,omitempty"`
+	LastReadMS      int64            `json:"last_read_ms,omitempty"`
+	SentReadMS      int64            `json:"sent_read_ms,omitempty"`
+	PendingReadMS   int64            `json:"pending_read_ms,omitempty"`
+	PendingMetaMS   int64            `json:"pending_meta_ms,omitempty"`
+	MetaReadMS      int64            `json:"meta_read_ms,omitempty"`
+	MarkedReadMS    int64            `json:"marked_read_ms,omitempty"`
+	UnreadCount     int              `json:"unread_count,omitempty"`
+	IsGroup         bool             `json:"is_group,omitempty"`
+	E2EE            bool             `json:"e2ee,omitempty"`
+	ThreadType      int64            `json:"thread_type,omitempty"`
+	PeerID          string           `json:"peer_id,omitempty"`
+	Members         map[string]bool  `json:"members,omitempty"`
+	MuteExpireMS    int64            `json:"mute_expire_ms,omitempty"`
+	Folder          string           `json:"folder,omitempty"`
+	ThemeColor      string           `json:"theme_color,omitempty"`
+	ThemeID         int64            `json:"theme_id,omitempty"`
+	QuickEmoji      string           `json:"quick_emoji,omitempty"`
+	EphemeralTTLMS  int64            `json:"ephemeral_ttl_ms,omitempty"`
+	Pinned          []pinRec         `json:"pinned,omitempty"`
+	Admins          map[string]bool  `json:"admins,omitempty"`
+	Blocked         bool             `json:"blocked,omitempty"`
+	EphemeralSeenMS int64            `json:"ephemeral_seen_ms,omitempty"`
+	Left            bool             `json:"left,omitempty"`
+	Leaving         bool             `json:"-"`
+	GapFloorMS      int64            `json:"gap_floor_ms,omitempty"`
+	Unreadable      map[string]int64 `json:"unreadable,omitempty"`
 }
 
 func (rec *threadRec) fullyRead() bool {
@@ -137,6 +138,8 @@ type storeSnapshot struct {
 	Deliveries       map[string]map[string]int64             `json:"deliveries,omitempty"`
 	Themes           map[string]map[string]int64             `json:"themes,omitempty"`
 	Polls            map[string]*pollRec                     `json:"polls,omitempty"`
+	ListedMS         int64                                   `json:"listed_ms,omitempty"`
+	ListRest         *unreadList                             `json:"list_rest,omitempty"`
 }
 
 type reactionAggregate struct {
@@ -175,6 +178,34 @@ type Store struct {
 	selfName         string
 	gen              uint64
 	savedGen         uint64
+	listedMS         int64
+	listRest         *unreadList
+}
+
+func (s *Store) Listed() int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.listedMS
+}
+
+func (s *Store) ListRest() *unreadList {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.listRest
+}
+
+func (s *Store) SetListRest(rest *unreadList) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listRest = rest
+	s.gen++
+}
+
+func (s *Store) SetListed(ms int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listedMS = ms
+	s.gen++
 }
 
 func (s *Store) SetReadReceipt(threadID, userID string, readMS int64) bool {
@@ -577,6 +608,8 @@ func NewStore() *Store {
 }
 
 func (s *Store) reset() {
+	s.listedMS = 0
+	s.listRest = nil
 	s.threads = make(map[string]*threadRec)
 	s.messages = make(map[string]map[string]*Message)
 	s.msgThread = make(map[string]string)
@@ -1342,11 +1375,14 @@ func (s *Store) snapshotLocked() storeSnapshot {
 		ReactionRemovals: make(map[string]map[string]int64),
 		EditTimes:        make(map[string]int64),
 		Hidden:           slices.Clone(s.hidden),
+		ListedMS:         s.listedMS,
+		ListRest:         s.listRest,
 	}
 	for id, rec := range s.threads {
 		c := *rec
 		c.Members = maps.Clone(rec.Members)
 		c.Admins = maps.Clone(rec.Admins)
+		c.Unreadable = maps.Clone(rec.Unreadable)
 		c.Pinned = slices.Clone(rec.Pinned)
 		snap.Threads[id] = &c
 	}
@@ -1607,6 +1643,8 @@ func (s *Store) Load(path string) error {
 		s.editTimes[msgID] = editMS
 	}
 	s.hidden = snap.Hidden
+	s.listedMS = snap.ListedMS
+	s.listRest = snap.ListRest
 	s.gen++
 	s.savedGen = s.gen
 	return nil

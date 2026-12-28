@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ type tableContext struct {
 	historyMsgs   map[string]bool
 	oldestBefore  map[string]int64
 	quiet         map[string][]Message
+	gaps          []string
 }
 
 func (tc *tableContext) previousOldest(id string) int64 {
@@ -62,6 +64,11 @@ func lsPage(um *table.UpsertMessages) pageResult {
 			if wm.LSInsertMessage != nil && (page.oldestMS == 0 || wm.TimestampMs <= page.oldestMS) {
 				page.oldestMS, page.oldestID = wm.TimestampMs, wm.MessageId
 			}
+		}
+	}
+	for _, wm := range um.Messages {
+		if wm.LSInsertMessage != nil {
+			page.newestMS = max(page.newestMS, wm.TimestampMs)
 		}
 	}
 	return page
@@ -135,6 +142,11 @@ func (b *MetaBackend) handleTable(tbl *table.LSTable, mode tableMode) {
 	for id, page := range tc.upserted {
 		b.notifyFetchWaiters(id, page)
 	}
+	for _, id := range tc.gaps {
+		if rec, ok := b.store.Thread(id); ok && !b.lsCatchingUp.Load() && b.needsCatchUp(rec) {
+			b.startCatchUp(rec)
+		}
+	}
 	if b.store.Generation() != before {
 		b.persistSoon()
 	}
@@ -176,8 +188,15 @@ func (tc *tableContext) handleHybrid(tbl *table.LSTable) {
 		waID := itoa(h.ThreadJID)
 		if h.ThreadKey != h.ThreadJID {
 			fbID := itoa(h.ThreadKey)
+			known := store.MessageIDs(waID)
+			oldest, _ := store.OldestMessage(waID)
 			if store.MoveThread(fbID, waID) {
 				tc.b.out.Emit(EventThreadRemoved, ThreadRemovedEvent{ThreadID: fbID})
+				moved := store.MessagesNotIn(waID, math.MaxInt64, known)
+				moved = slices.DeleteFunc(moved, func(m Message) bool { return m.TimestampMS < oldest.TimestampMS })
+				if oldest.ID != "" {
+					tc.b.emitBackfilled(waID, moved, math.MaxInt64)
+				}
 			}
 		}
 		store.UpdateThread(waID, func(rec *threadRec) {
@@ -487,13 +506,56 @@ func messageChanged(a, b Message) bool {
 	return a.Text != b.Text || a.Deleted != b.Deleted || a.Edited != b.Edited || len(a.Attachments) != len(b.Attachments)
 }
 
+func (tc *tableContext) pinGap(id string) {
+	if rec, ok := tc.b.store.Thread(id); ok {
+		if rec.GapFloorMS == 0 {
+			tc.b.store.PinGapFloor(id)
+		} else if _, asked := tc.b.latestAsked.Load(id); !asked {
+			tc.b.store.KeepGapFloors()
+		}
+		tc.gaps = append(tc.gaps, id)
+	}
+}
+
+func (tc *tableContext) pinOrphanUpserts(tbl *table.LSTable) {
+	ranged := make(map[int64]bool, len(tbl.LSInsertNewMessageRange))
+	for _, r := range tbl.LSInsertNewMessageRange {
+		ranged[r.ThreadKey] = true
+	}
+	for _, msg := range tbl.LSUpsertMessage {
+		id := tc.threadID(msg.ThreadKey)
+		if !ranged[msg.ThreadKey] && (tc.mode == modeHistory || msg.TimestampMs >= tc.b.store.LatestTimestamp(id)) && tc.b.awaitsHistory(id) {
+			ranged[msg.ThreadKey] = true
+			tbl.LSInsertNewMessageRange = append(tbl.LSInsertNewMessageRange, &table.LSInsertNewMessageRange{ThreadKey: msg.ThreadKey, HasMoreBefore: true})
+		}
+	}
+	for _, msg := range tbl.LSUpsertMessage {
+		if id := tc.threadID(msg.ThreadKey); !ranged[msg.ThreadKey] && msg.TimestampMs > tc.b.store.LatestTimestamp(id) {
+			outgoing := itoa(msg.SenderId) == tc.b.selfID()
+			tc.b.store.UpdateExistingThread(id, func(rec *threadRec) {
+				if rec.LastActivityMS > 0 {
+					reopenArchived(rec, Message{TimestampMS: msg.TimestampMs, IsOutgoing: outgoing, System: msg.IsAdminMessage, Deleted: msg.IsUnsent})
+				}
+				rec.LastActivityMS = max(rec.LastActivityMS, msg.TimestampMs)
+			})
+			tc.pinGap(id)
+		}
+	}
+}
+
 func (tc *tableContext) handleMessages(tbl *table.LSTable) {
 	b := tc.b
 	store := b.store
+	tc.pinOrphanUpserts(tbl)
 	upsert, insert := tbl.WrapMessages()
 	for key, um := range upsert {
 		id := tc.threadID(key)
 		tc.previousOldest(id)
+		if r := um.Range; r != nil && r.HasMoreBefore {
+			if latest := store.LatestTimestamp(id); latest > 0 && r.MinTimestampMs > latest {
+				tc.pinGap(id)
+			}
+		}
 		for _, wm := range um.Messages {
 			if wm.LSInsertMessage == nil || wm.MessageId == "" || tc.applyPoll(id, wm) {
 				continue

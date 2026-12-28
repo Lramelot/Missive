@@ -42,8 +42,11 @@ func (b *MetaBackend) Messages(ctx context.Context, threadID string, beforeMS in
 	if beforeMS == 0 && len(msgs) > 0 {
 		b.refreshSnippet(msgs[len(msgs)-1])
 	}
-	if beforeMS == 0 && fetchMissing && b.needsCatchUp(rec) {
-		b.startCatchUp(rec)
+	if beforeMS == 0 && fetchMissing && (b.needsCatchUp(rec) && (rec.E2EE || !b.refusals.paused(time.Now())) || len(msgs) > 0 && b.needsCheck(threadID)) {
+		b.queueCatchUp(rec, true)
+	}
+	if beforeMS == 0 && fetchMissing {
+		b.retryUnreadable(rec)
 	}
 	return msgs, nil
 }
@@ -94,7 +97,41 @@ func (b *MetaBackend) fetchLatestPage(ctx context.Context, rec threadRec) pageRe
 	if client == nil || !connected {
 		return pageResult{}
 	}
-	return b.requestHistory(ctx, client, rec.ID, &socket.CreateThreadTask{ThreadFBID: key, SyncGroup: 1})
+	newest, known := b.store.NewestLSMessage(rec.ID)
+	b.latestAsked.Store(rec.ID, true)
+	defer b.latestAsked.Delete(rec.ID)
+	var page pageResult
+	if !known || !b.latestByMessage.Load() {
+		page = b.requestHistory(ctx, client, rec.ID, &socket.CreateThreadTask{ThreadFBID: key, SyncGroup: 1})
+		if page.ok && (!b.missesNews(rec) || b.triedFor(rec)) {
+			return page
+		}
+	}
+	if known && ctx.Err() == nil {
+		ref := newest
+		ref.TimestampMS = max(newest.TimestampMS, rec.LastActivityMS, time.Now().Add(historyFutureSlack).UnixMilli()) + 1
+		other := b.requestHistory(ctx, client, rec.ID, messagesBeforeTask(client, key, ref))
+		recent := other.ok && other.newestMS >= newest.TimestampMS
+		if !page.ok {
+			b.latestByMessage.Store(recent && !b.missesNews(rec))
+		}
+		if recent {
+			return other
+		}
+	}
+	if !page.ok && ctx.Err() == nil && b.connectedSince(client) != 0 {
+		b.noteRefusal(rec.ID)
+	}
+	return page
+}
+
+func (b *MetaBackend) missesNews(rec threadRec) bool {
+	return rec.LastActivityMS > b.store.LatestTimestamp(rec.ID)+catchUpSlackMS
+}
+
+func (b *MetaBackend) triedFor(rec threadRec) bool {
+	try, ok := b.catchUps.Load(rec.ID)
+	return ok && try.(*catchUpTry).activityMS >= rec.LastActivityMS
 }
 
 func (b *MetaBackend) fetchOlderPage(ctx context.Context, rec threadRec, beforeMS int64, count int) bool {
@@ -134,6 +171,12 @@ func (b *MetaBackend) addFetchWaiter(threadID string) chan pageResult {
 	b.fetchWaiters[threadID] = append(b.fetchWaiters[threadID], ch)
 	b.fetchMu.Unlock()
 	return ch
+}
+
+func (b *MetaBackend) awaitsHistory(threadID string) bool {
+	b.fetchMu.Lock()
+	defer b.fetchMu.Unlock()
+	return len(b.fetchWaiters[threadID]) > 0
 }
 
 func (b *MetaBackend) removeFetchWaiter(threadID string, ch chan pageResult) {
@@ -227,13 +270,18 @@ func (b *MetaBackend) requestHistory(ctx context.Context, client *messagix.Clien
 	if tbl != nil {
 		b.handleTable(tbl, modeHistory)
 	}
+	if err = lsTaskFailure(tbl); err != nil {
+		b.log.Warn().Str("thread_id", threadID).Str("task", task.GetLabel()).Msg("Meta rejected a request for message history")
+		return pageResult{}
+	}
 	timer := time.NewTimer(historyFetchTimeout)
 	defer timer.Stop()
 	select {
 	case page := <-waiter:
+		b.refusals.forget()
 		return page
 	case <-timer.C:
-		b.log.Debug().Str("thread_id", threadID).Msg("Timed out waiting for message history")
+		b.log.Warn().Str("thread_id", threadID).Str("task", task.GetLabel()).Strs("answer", tbl.NonNilFields()).Msg("Timed out waiting for message history")
 		return pageResult{}
 	case <-ctx.Done():
 		return pageResult{}

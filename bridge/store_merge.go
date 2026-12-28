@@ -3,11 +3,17 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
-const maxHiddenMessages = 500
+const (
+	maxHiddenMessages      = 500
+	maxUnreadablePerThread = 50
+	unreadableMaxAge       = 7 * 24 * time.Hour
+)
 
 func (s *Store) FreezeGapFloors() bool {
 	s.mu.Lock()
@@ -41,12 +47,78 @@ func (s *Store) PinGapFloor(threadID string) (floorMS int64, freezes uint64) {
 	return floorMS, s.gapFreezes
 }
 
+func (s *Store) KeepGapFloors() {
+	s.mu.Lock()
+	s.gapFreezes++
+	s.mu.Unlock()
+}
+
 func (s *Store) ClearGapFloor(threadID string, freezes uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if rec := s.threads[threadID]; rec != nil && rec.GapFloorMS != 0 && s.gapFreezes == freezes {
 		rec.GapFloorMS = 0
 		s.gen++
+	}
+}
+
+func (s *Store) NewestLSMessage(threadID string) (Message, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var newest *Message
+	for id, msg := range s.messages[threadID] {
+		if strings.HasPrefix(id, "mid.") && (newest == nil || msg.TimestampMS > newest.TimestampMS) {
+			newest = msg
+		}
+	}
+	if newest == nil {
+		return Message{}, false
+	}
+	return Message{ID: newest.ID, TimestampMS: newest.TimestampMS}, true
+}
+
+func (s *Store) NoteUnreadable(threadID, messageID string, ms int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec := s.threads[threadID]
+	if rec == nil || ms <= 0 {
+		return
+	}
+	if rec.Unreadable == nil {
+		rec.Unreadable = make(map[string]int64)
+	}
+	s.pruneUnreadableLocked(rec)
+	for len(rec.Unreadable) >= maxUnreadablePerThread {
+		oldest := ""
+		for id, at := range rec.Unreadable {
+			if oldest == "" || at < rec.Unreadable[oldest] {
+				oldest = id
+			}
+		}
+		delete(rec.Unreadable, oldest)
+	}
+	rec.Unreadable[messageID] = ms
+	s.gen++
+}
+
+func (s *Store) StillUnreadable(threadID string) map[string]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec := s.threads[threadID]
+	if rec == nil {
+		return nil
+	}
+	s.pruneUnreadableLocked(rec)
+	return maps.Clone(rec.Unreadable)
+}
+
+func (s *Store) pruneUnreadableLocked(rec *threadRec) {
+	oldest := time.Now().Add(-unreadableMaxAge).UnixMilli()
+	for id, ms := range rec.Unreadable {
+		if _, known := s.messages[rec.ID][id]; known || ms < oldest || slices.Contains(s.hidden, id) {
+			delete(rec.Unreadable, id)
+			s.gen++
+		}
 	}
 }
 
@@ -210,6 +282,9 @@ func (s *Store) MoveThread(from, to string) bool {
 	}
 	if len(rec.Pinned) == 0 {
 		rec.Pinned = old.Pinned
+	}
+	if len(rec.Unreadable) == 0 {
+		rec.Unreadable = old.Unreadable
 	}
 	if old.LastReadMS > rec.LastReadMS {
 		rec.LastReadMS, rec.SentReadMS = old.LastReadMS, old.SentReadMS

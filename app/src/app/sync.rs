@@ -228,7 +228,18 @@ impl MissiveApp {
             return;
         }
         self.sync.resynced = Some(now);
-        self.wake(cx);
+        let Some(bridge) = self.bridge() else { return };
+        cx.spawn(async move |this, cx| {
+            if let Err(err) = bridge.request("wake", json!({})).await {
+                eprintln!("[app] wake failed: {err}");
+            }
+            let _ = this.update(cx, |this, cx| this.reload_displayed(cx));
+        })
+        .detach();
+        self.show_toast(t!("app.resync.started"), cx);
+    }
+
+    fn reload_displayed(&mut self, cx: &mut Context<Self>) {
         self.load_threads(cx);
         for thread_id in self.displayed_threads() {
             if self.messages.contains_key(&thread_id) {
@@ -237,7 +248,6 @@ impl MissiveApp {
                 self.load_messages(thread_id, cx);
             }
         }
-        self.show_toast(t!("app.resync.started"), cx);
     }
 
     pub(super) fn catch_up_displayed(&mut self, cx: &mut Context<Self>) {

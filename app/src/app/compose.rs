@@ -11,7 +11,7 @@ use gpui_kit::*;
 use serde_json::json;
 
 use super::{Link, Media, MissiveApp, Outgoing, OutgoingRequest, library::fold};
-use crate::model::{Attachment, Message, Reaction, Reactor, ReplyPreview, Thread};
+use crate::model::{Attachment, Message, Reaction, Reactor, Thread};
 
 const DEFAULT_LIKE: &str = "👍";
 const TYPING_REFRESH: Duration = Duration::from_secs(4);
@@ -853,13 +853,7 @@ impl MissiveApp {
         let reply_preview = request.reply_to.as_ref().and_then(|id| {
             self.messages
                 .get(&request.thread_id)
-                .and_then(|list| list.iter().find(|m| &m.id == id))
-                .map(|quoted| ReplyPreview {
-                    id: quoted.id.clone(),
-                    sender_name: quoted.sender_name.clone(),
-                    text: quoted.text.clone(),
-                    kind: quoted.attachments.first().map(|a| a.kind.clone()),
-                })
+                .and_then(|list| super::message_store::quoted(list, id))
         });
         let attachments: Vec<Attachment> = request
             .files
@@ -909,6 +903,43 @@ impl MissiveApp {
             reply_to: reply_preview,
             ..Message::default()
         }
+    }
+
+    pub(super) fn restore_bubbles(&mut self, thread_id: &str, messages: &mut Vec<Message>) {
+        let waiting = self
+            .outgoing_requests
+            .iter()
+            .filter(|(id, request)| {
+                request.thread_id == thread_id && self.outgoing.contains_key(*id)
+            })
+            .map(|(id, _)| id.as_str());
+        for (timestamp_ms, client_id) in super::message_store::missing_bubbles(messages, waiting) {
+            let Some(request) = self.outgoing_requests.get(&client_id).cloned() else {
+                continue;
+            };
+            let reply_to = request
+                .reply_to
+                .as_ref()
+                .and_then(|id| super::message_store::quoted(messages, id));
+            let bubble = Message {
+                timestamp_ms,
+                reply_to,
+                ..self.local_message(&client_id, &request)
+            };
+            messages.push(bubble);
+        }
+    }
+
+    pub(super) fn forget_failed(&mut self, thread_id: &str) {
+        let outgoing = &mut self.outgoing;
+        self.outgoing_requests.retain(|id, request| {
+            let failed = request.thread_id == thread_id
+                && matches!(outgoing.get(id), Some(Outgoing::Failed(..)));
+            if failed {
+                outgoing.remove(id);
+            }
+            !failed
+        });
     }
 
     fn insert_local_message(&mut self, message: Message, cx: &mut Context<Self>) {

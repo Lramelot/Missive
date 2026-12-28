@@ -913,6 +913,7 @@ impl MissiveApp {
         }
         self.threads.retain(|thread| thread.id != thread_id);
         self.messages.remove(thread_id);
+        self.forget_failed(thread_id);
         let before = (
             self.settings.locally_unread.len(),
             self.settings.locally_archived.len(),

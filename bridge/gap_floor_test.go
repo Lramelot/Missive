@@ -336,7 +336,7 @@ func TestFetchWaiterGetsTheRangeOfItsThread(t *testing.T) {
 		},
 		LSUpsertMessage: []*table.LSUpsertMessage{{ThreadKey: 5, MessageId: "mid.$a", TimestampMs: 8_000, SenderId: 7}},
 	}, modeHistory)
-	if got := <-five; got != (pageResult{ok: true, oldestMS: 4_000, oldestID: "mid.$min", hasMore: true}) {
+	if got := <-five; got != (pageResult{ok: true, oldestMS: 4_000, oldestID: "mid.$min", hasMore: true, newestMS: 8_000}) {
 		t.Fatalf("bad page %+v", got)
 	}
 	if got := <-six; got != (pageResult{ok: true, oldestMS: 7_000, oldestID: "mid.$other"}) {

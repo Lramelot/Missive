@@ -167,7 +167,7 @@ func TestCatchUpWithFewNewMessagesFetchesOnePage(t *testing.T) {
 	b.store.UpdateThread("5", func(rec *threadRec) { rec.LastActivityMS = 3_000_000 })
 	b.latestPageFn = func(ctx context.Context, rec threadRec) pageResult {
 		b.store.PutMessage(Message{ID: "new", ThreadID: "5", TimestampMS: 3_000_000})
-		return pageResult{ok: true, oldestMS: 1_000_000, oldestID: "seen", hasMore: true}
+		return pageResult{ok: true, oldestMS: 900_000, oldestID: "older", hasMore: true}
 	}
 	called := make(chan struct{}, 1)
 	b.pageBeforeFn = func(ctx context.Context, rec threadRec, ref Message) pageResult {
