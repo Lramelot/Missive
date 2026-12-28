@@ -9,7 +9,9 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ### Changed
 
-- The demo (`--demo`) follows the app language: its made-up chats now also exist in English.
+- The demo (`--demo`) follows the app language: its made-up chats are now available in English too.
+- App wording has been reviewed in both languages, and the English schedule menu now shows AM/PM
+  times.
 
 ## [0.4.0] - 2026-12-28
 
@@ -29,17 +31,17 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
-- A notification reports the messages received while the computer was asleep or offline. Beyond three
+- A notification reports the messages received while the computer was asleep or offline. With more than three
   conversations, a single notification sums them up.
 - A "Resync" button in Settings > Diagnostics reads the list and the displayed conversations again.
-  A "Retry" button appears at the top of the window when the connection is in error.
+  A "Retry" button appears at the top of the window when the connection fails.
 - An outage that only affects encrypted chats is shown at the top of the window.
 
 ### Fixed
 
 - When the computer wakes up or the network comes back, Missive reconnects and fetches messages much
   faster. A stuck connection is replaced instead of staying silent.
-- No hole is left in a conversation after a long outage, even when many messages were missed or the
+- Conversations no longer have gaps after a long outage, even when many messages were missed or the
   recovery was interrupted.
 - Encrypted conversations also recover the edits, deletions and reactions made in the meantime. A
   message that could not be read at first is recovered shortly after.
@@ -62,9 +64,9 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 - Messages received while Missive was closed or offline no longer go missing:
   - opening a conversation now fetches its missing messages, even when it was already loaded by
-    hovering it in the list;
+    hovering over it in the list;
   - when more than one page of messages was missed, Missive keeps fetching back until it reaches the
-    messages it already had, instead of leaving a hole in the conversation;
+    messages it already had, instead of leaving a gap in the conversation;
   - when the saved session has expired, Missive reconnects with a fresh one instead of silently
     failing to load the history of encrypted chats.
 
@@ -72,9 +74,9 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ### Fixed
 
-- Message text can be selected with the mouse and copied with Ctrl+C (Cmd+C on macOS), also in
+- Message text can be selected with the mouse and copied with Ctrl+C (Cmd+C on macOS), including in
   conversations opened in their own window. A copied link keeps its full address, even when it is
-  shown shortened.
+  displayed in shortened form.
 
 ## [0.3.2] - 2026-11-20
 
@@ -91,7 +93,7 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 - Voice messages in end-to-end encrypted conversations play in Missive. They use the Opus format,
   which the built-in player could not decode: Missive now converts them when they are downloaded.
-- Videos and files larger than 64 MB open, up to 1 GB. Before, their download was refused.
+- Videos and files larger than 64 MB now open, up to 1 GB. Previously, the download was refused.
 - Videos in encrypted conversations show their thumbnail instead of a black frame.
 
 ## [0.3.0] - 2026-11-19
@@ -106,14 +108,14 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 ### Fixed
 
 - In end-to-end encrypted one-to-one conversations, a message deleted or edited by the other person
-  is now actually deleted or edited. Before, the change was ignored.
+  is now actually deleted or edited. Previously, the change was ignored.
 - A bridge that stopped answering no longer blocks the app: every request now has a time limit, and
   images and avatars keep loading after an incident.
 - After a long network outage, Missive keeps trying to reconnect (up to every 5 minutes) instead of
   giving up after 10 attempts. Encrypted conversations also keep retrying.
 - An unknown value in the settings file (after going back to an older version, for example) no
   longer resets every setting: valid settings are kept, and a copy of the file is saved.
-- Messages sharing the same millisecond are no longer lost when loading older history.
+- Messages sent in the same millisecond are no longer lost when loading older history.
 - The "typing…" indicator disappears on its own if the end event gets lost.
 - Detached conversation windows update after an edit, a reaction or a poll vote.
 

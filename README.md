@@ -1,104 +1,119 @@
+<div align="center">
+
+<img src="site/logo.svg" width="88" alt="">
+
 # Pinson
 
-[Français](README.fr.md) · [Changelog](CHANGELOG.md)
+Facebook Messenger in a real Windows app. Free, open source and unofficial.
 
-Unofficial native desktop client for Facebook Messenger, written in Rust (GPUI interface through
-[`gpui-kit`](https://github.com/longbridge/gpui-kit)) with a small Go process that talks to Meta,
-based on [mautrix-meta](https://github.com/mautrix/meta).
+[**Download for Windows**](https://github.com/Lramelot/Pinson/releases/latest/download/Pinson-win-Setup.exe) · [Website](https://lramelot.github.io/Pinson/en/) · [Changelog](CHANGELOG.md) · [Français](README.fr.md)
 
-The interface is available in English and French: it follows your system language, and you can
-change it in Settings.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png">
+  <img src="docs/images/light.png" width="860" alt="Pinson's main window: the chat list on the left, a group chat on the right">
+</picture>
 
-![Pinson, light theme](docs/images/light.png)
+<sub>Demo mode: the people and messages are made up.</sub>
 
-> **Disclaimer.** Pinson is neither affiliated with nor endorsed by Meta. Using an unofficial
-> client goes against Meta's terms of service and may lead to an account check or suspension. Use
-> it at your own risk. Pinson collects nothing: everything stays on your machine, and nothing is
-> sent anywhere other than Meta's servers.
+</div>
 
-## What Pinson does
+Pinson shows your Messenger chats, encrypted ones included, in a window of their own. The interface is
+written in Rust with [GPUI](https://www.gpui.rs), the toolkit behind the Zed editor. A small Go
+program based on [mautrix-meta](https://github.com/mautrix/meta) does the talking with Meta.
 
-- **All your conversations**, including end-to-end encrypted chats (history restored with your
-  Messenger PIN).
-- **Full messages**: replies, reactions (and who reacted), mentions, edits and unsends, forwarding,
-  polls, pinned messages, link previews, photos, videos, files, locations, voice messages
-  (playback and recording), emoji.
-- **Conversations**: new conversation, groups (rename, photo, members, admins), message requests,
-  archive, mute, block, presence and last active time.
-- **Beyond the official client**:
-  - scheduled sending and reminders on a message;
-  - advanced search (`from:Hugo`, `in:Roommates`, `has:photo`, `before:march 2025`,
-    `after:yesterday`) and in-conversation search (Ctrl+F);
-  - private favourites, personal folders, quick replies with `/`;
-  - keywords that break through mute, quiet hours, priority conversations;
-  - discreet reading (no read receipt) and an option to hide "typing…";
-  - conversation export (HTML, Markdown, JSON) and download of all its media;
-  - messages written offline are sent when the network comes back.
-- **Desktop**: Windows notifications with inline reply, unread badge in the taskbar and the
-  notification area, detachable window, launch at startup, automatic updates, light and dark
-  themes, adjustable text size.
+Meta [shut down its own Messenger apps](https://techcrunch.com/2025/12/15/facebook-messengers-desktop-app-is-no-more/)
+for Windows and Mac in December 2025.
 
-![Pinson, dark theme](docs/images/dark.png)
+> [!WARNING]
+> Meta neither makes nor approves Pinson. Using an unofficial client breaks Messenger's terms of
+> service, and Meta may ask you to verify your account or suspend it. If losing that account would
+> hurt, don't use Pinson with it.
+
+## What it adds to Messenger
+
+<img align="right" width="300" src="docs/images/search-en.png" alt="Search results for from:Ryan, grouped by chat">
+
+- Schedule a message for tonight, or for a date in the coming year (Pinson has to be running then).
+- Search with `from:Ryan`, `in:Roommates`, `has:photo` or `before:march 2025`.
+- Read a message without sending the "seen" receipt, and type without showing "typing…".
+- Set quiet hours, and let a few people or words through anyway.
+- Get a reminder about a message, or star it privately.
+- Sort chats into your own folders, and save replies you can call up with `/`.
+- Export a chat to HTML, Markdown or JSON, with all its photos and files.
+- Write while offline: your messages leave when the network comes back.
+
+<br clear="both">
+
+<img src="docs/images/schedule-en.png" width="860" alt="The schedule menu: tonight, tomorrow, Monday, or pick a date">
+
+The rest works as you'd expect: groups, replies, reactions, mentions, edits, polls, pinned messages,
+voice messages, photos, videos and files. Windows notifications let you answer without opening the
+app, and there is a dark theme. The interface comes in English and French.
+
+Pinson can't make audio or video calls. For those, you still need Messenger.
 
 ## Install
 
-Download `Pinson-win-Setup.exe` from the [Releases](../../releases) and run it (the app
-was called Missive until version 0.3.5, and its data folders keep that name). Pinson installs
-for your Windows account only (no administrator rights) and updates itself. What changed in each
-version is in the [changelog](CHANGELOG.md).
+Download [`Pinson-win-Setup.exe`](https://github.com/Lramelot/Pinson/releases/latest/download/Pinson-win-Setup.exe)
+and run it. It installs for your Windows account only, asks for no administrator rights, and then
+updates itself.
 
-On first launch, sign in to Messenger in the built-in login window. Pinson never sees your
-password: it only keeps the session cookies, encrypted on your disk with Windows data protection
-(DPAPI).
+The installer isn't signed yet, so Windows may say it "protected your PC". Choose "More info", then
+"Run anyway". GitHub builds every release in public from this repository, and you can
+[read the build](.github/workflows/release.yml) or do it yourself.
+
+On first launch you sign in on Messenger's own page, in a built-in window. If you have encrypted
+chats, Pinson then asks for your Messenger PIN to restore their history. Turn on two-factor
+authentication on your account beforehand: mautrix-meta recommends it.
+
+There is also an experimental Mac package. It isn't signed, so macOS blocks it by default, and it
+gets much less testing than the Windows version.
 
 ## Privacy
 
-- Cookies, tokens and the message cache are encrypted on disk (`%APPDATA%\Missive\bridge`). The
-  end-to-end encryption key store and downloaded media are not; they stay protected by your Windows
-  account permissions.
-- Downloaded media, thumbnails and profile pictures are kept in a local cache
-  (`%LOCALAPPDATA%\Missive\cache`), outside the roaming profile, so they are not copied to other
-  computers of a domain account. Pinson moves them there from `%APPDATA%\Missive\bridge` on the
-  first start of this version.
-- Technical logs (`%LOCALAPPDATA%\Missive\logs`) contain no message text, names or cookies.
-  "Settings → Copy diagnostics" lets you share them to report a bug.
-- No telemetry.
+There is no Pinson server and no telemetry. The app talks to Meta for your messages and to GitHub for
+its updates.
 
-## Build from source
+Pinson never sees your password. It keeps the session cookies, and Windows encrypts them on your
+disk (DPAPI) along with the message cache. The keys for end-to-end encryption and the photos and
+files you download are not encrypted by Pinson: only your Windows account protects them.
 
-Requirements: stable Rust (MSVC on Windows, Xcode on macOS) and Go 1.26+.
+The app used to be called Missive, and its folders still carry that name:
+
+| Folder | Contents |
+|---|---|
+| `%APPDATA%\Missive` | session, settings, message cache, encryption keys |
+| `%LOCALAPPDATA%\Missive\cache` | downloaded media, thumbnails, profile pictures |
+| `%LOCALAPPDATA%\Missive\logs` | technical logs, without message text, names or cookies |
+
+## Bugs and ideas
+
+In the app, open Settings and choose "Report a problem". It copies the diagnostics and opens a form
+here on GitHub. You can also [open the form directly](https://github.com/Lramelot/Pinson/issues/new/choose).
+Issues are public, so leave private messages and names out of them.
+
+## Build it yourself
+
+You need stable Rust (with MSVC on Windows, or Xcode on macOS) and Go 1.26 or later.
 
 ```bash
 cd bridge && CGO_ENABLED=0 go build -o missive-bridge.exe . && cd ..
-cargo build --release
-```
-
-The app looks for `missive-bridge(.exe)` next to its executable, then in `bridge/`, or at the path
-given by the `MISSIVE_BRIDGE` environment variable.
-
-Demo mode, offline and with fake conversations (the screenshots were taken in this mode):
-
-```bash
 cargo run -- --demo
 ```
 
-To build the Windows installer: `packaging/build-windows.ps1` (see
-[packaging/README.md](packaging/README.md), in French).
+`--demo` starts the app offline with made-up chats, which is handy for trying it without an account.
+For a real build, use `cargo build --release`. The app looks for `missive-bridge(.exe)` next to its
+executable, then in `bridge/`, or wherever the `MISSIVE_BRIDGE` variable points.
 
-## Architecture
-
-| Folder | Role |
+| Folder | Contents |
 |---|---|
-| `app/` | Rust interface (GPUI) |
-| `bridge/` | `missive-bridge`, Go process based on mautrix-meta (`messagix` for Messenger, whatsmeow for end-to-end encryption) |
-| `docs/bridge-protocol.md` | JSON lines protocol between the interface and the bridge |
-| `packaging/` | Windows installer (Velopack) and macOS package |
-
-The interface starts the bridge as a child process and talks to it over stdin/stdout.
-
-![Emoji picker](docs/images/emojis-en.png)
+| `app/` | the interface, in Rust |
+| `bridge/` | the Go process that talks to Meta, through mautrix-meta and whatsmeow |
+| `docs/bridge-protocol.md` | the JSON protocol between the two, over stdin and stdout (in French) |
+| `packaging/` | the Windows installer and the macOS package ([notes in French](packaging/README.md)) |
 
 ## License
 
-AGPL-3.0-or-later. The bridge depends on mautrix-meta, itself under AGPL-3.0. The Figtree font is
-distributed under the SIL Open Font License (`app/assets/fonts/Figtree-OFL.txt`).
+[AGPL-3.0-or-later](LICENSE), like mautrix-meta. The Figtree font is under the
+[SIL Open Font License](app/assets/fonts/Figtree-OFL.txt). Messenger and Facebook are trademarks of
+Meta.

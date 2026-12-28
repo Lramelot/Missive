@@ -1,105 +1,121 @@
+<div align="center">
+
+<img src="site/logo.svg" width="88" alt="">
+
 # Pinson
 
-[English](README.md) · [Journal des modifications](CHANGELOG.fr.md)
+Facebook Messenger dans une vraie app Windows. Libre, gratuite et non officielle.
 
-Client de bureau natif et non officiel pour Facebook Messenger, écrit en Rust (interface GPUI via
-[`gpui-kit`](https://github.com/longbridge/gpui-kit)) avec un petit processus Go qui parle à Meta,
-basé sur [mautrix-meta](https://github.com/mautrix/meta).
+[**Télécharger pour Windows**](https://github.com/Lramelot/Pinson/releases/latest/download/Pinson-win-Setup.exe) · [Site](https://lramelot.github.io/Pinson/) · [Nouveautés](CHANGELOG.fr.md) · [English](README.md)
 
-L'interface existe en français et en anglais : elle suit la langue du système, et se change dans
-les Paramètres.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sombre.png">
+  <img src="docs/images/clair.png" width="860" alt="La fenêtre de Pinson : la liste des discussions à gauche, une discussion de groupe à droite">
+</picture>
 
-![Pinson, thème clair](docs/images/clair.png)
+<sub>Mode démo : les personnes et les messages sont inventés.</sub>
 
-> **Avertissement.** Pinson n'est ni affilié à Meta ni approuvé par Meta. Utiliser un client non
-> officiel est contraire aux conditions d'utilisation de Meta et peut entraîner une vérification ou
-> une suspension du compte. Vous l'utilisez à vos risques. Pinson ne collecte rien : tout reste sur
-> votre machine, et rien n'est envoyé ailleurs qu'aux serveurs de Meta.
+</div>
 
-## Ce que fait Pinson
+Pinson affiche vos discussions Messenger, chiffrées comprises, dans leur propre fenêtre. L'interface
+est écrite en Rust avec [GPUI](https://www.gpui.rs), la boîte à outils de l'éditeur Zed. Un petit
+programme en Go, basé sur [mautrix-meta](https://github.com/mautrix/meta), se charge de parler à Meta.
 
-- **Toutes vos conversations**, y compris les discussions chiffrées de bout en bout (restauration de
-  l'historique avec votre code PIN Messenger).
-- **Messages complets** : réponses, réactions (et qui a réagi), mentions, modification et retrait,
-  transfert, sondages, messages épinglés, liens enrichis, photos, vidéos, fichiers, positions,
-  messages vocaux (écoute et enregistrement), emojis.
-- **Conversations** : nouvelle conversation, groupes (renommer, photo, membres, admins), demandes
-  de message, archives, sourdine, blocage, présence et dernière activité.
-- **Au-delà du client officiel** :
-  - envoi programmé et rappels sur un message ;
-  - recherche avancée (`de:Hugo`, `dans:Coloc`, `a:photo`, `avant:mars 2025`, `après:hier`) et
-    recherche dans la conversation (Ctrl+F) ;
-  - favoris privés, dossiers personnels, réponses rapides avec `/` ;
-  - mots-clés qui passent outre la sourdine, heures calmes, conversations prioritaires ;
-  - lecture discrète (sans confirmation de lecture) et option pour ne pas afficher « écrit… » ;
-  - export d'une conversation (HTML, Markdown, JSON) et téléchargement de tous ses médias ;
-  - messages écrits hors connexion envoyés au retour du réseau.
-- **Bureau** : notifications Windows avec réponse directe, badge de non-lus dans la barre des tâches
-  et la zone de notification, fenêtre détachable, démarrage avec Windows, mises à jour
-  automatiques, thèmes clair et sombre, taille du texte réglable.
+Meta a [arrêté ses propres apps Messenger](https://techcrunch.com/2025/12/15/facebook-messengers-desktop-app-is-no-more/)
+pour Windows et Mac en décembre 2025.
 
-![Pinson, thème sombre](docs/images/sombre.png)
+> [!WARNING]
+> Pinson n'est ni fait ni approuvé par Meta. Utiliser un client non officiel est contraire aux
+> conditions de Messenger : Meta peut vous demander de vérifier votre compte, ou le suspendre. Si
+> perdre ce compte vous poserait problème, ne l'utilisez pas avec Pinson.
+
+## Ce que Pinson ajoute à Messenger
+
+<img align="right" width="300" src="docs/images/recherche.png" alt="Résultats de la recherche de:Lucas, regroupés par discussion">
+
+- Programmer un message pour ce soir, ou pour une date dans l'année (Pinson doit alors être ouvert).
+- Chercher avec `de:Lucas`, `dans:Coloc`, `a:photo` ou `avant:mars 2025`.
+- Lire un message sans envoyer le « vu », et écrire sans afficher « écrit… ».
+- Définir des heures calmes, et laisser quand même passer certaines personnes ou certains mots.
+- Se faire rappeler un message, ou le garder dans des favoris privés.
+- Ranger les discussions dans vos propres dossiers, et enregistrer des réponses à rappeler avec `/`.
+- Exporter une discussion en HTML, Markdown ou JSON, avec toutes ses photos et ses fichiers.
+- Écrire hors connexion : les messages partent au retour du réseau.
+
+<br clear="both">
+
+<img src="docs/images/programmer.png" width="860" alt="Le menu d'envoi programmé : ce soir, demain, lundi, ou choisir une date">
+
+Pour le reste, vous serez en terrain connu : groupes, réponses, réactions, mentions, modifications,
+sondages, messages épinglés, messages vocaux, photos, vidéos et fichiers. Les notifications Windows
+permettent de répondre sans ouvrir l'app, et il y a un thème sombre. L'interface existe en français
+et en anglais.
+
+Pinson ne gère pas les appels audio et vidéo. Pour appeler, il faut encore passer par Messenger.
 
 ## Installer
 
-Téléchargez `Pinson-win-Setup.exe` dans les [Releases](../../releases) et lancez-le (l'app
-s'appelait Missive jusqu'à la version 0.3.5 ; ses dossiers de données gardent ce nom). Pinson
-s'installe pour votre compte Windows uniquement (pas de droits administrateur) et se met à jour tout
-seul. Les nouveautés de chaque version sont dans le [journal des modifications](CHANGELOG.fr.md).
+Téléchargez [`Pinson-win-Setup.exe`](https://github.com/Lramelot/Pinson/releases/latest/download/Pinson-win-Setup.exe)
+et lancez-le. Il s'installe pour votre compte Windows seulement, sans droits administrateur, puis se
+met à jour tout seul.
 
-Au premier lancement, connectez-vous à Messenger dans la fenêtre de connexion intégrée. Pinson ne
-voit jamais votre mot de passe : il garde seulement les cookies de session, chiffrés sur votre
-disque avec la protection de données de Windows (DPAPI).
+L'installeur n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ».
+Choisissez « Informations complémentaires », puis « Exécuter quand même ». GitHub compile chaque
+version publiquement à partir de ce dépôt. Vous pouvez
+[lire comment](.github/workflows/release.yml), ou le compiler vous-même.
+
+Au premier lancement, vous vous connectez sur la page de Messenger, dans une fenêtre intégrée. Si vous
+avez des discussions chiffrées, Pinson demande ensuite votre code PIN Messenger pour restaurer leur
+historique. Activez avant la double authentification sur votre compte : mautrix-meta le recommande.
+
+Il existe aussi un paquet Mac expérimental. Il n'est pas signé, donc macOS le bloque par défaut, et il
+est beaucoup moins testé que la version Windows.
 
 ## Confidentialité
 
-- Les cookies, jetons et le cache des messages sont chiffrés sur le disque
-  (`%APPDATA%\Missive\bridge`). La base de clés du chiffrement de bout en bout et les médias
-  téléchargés ne le sont pas ; ils restent protégés par les droits de votre compte Windows.
-- Les médias téléchargés, miniatures et photos de profil sont gardés dans un cache local
-  (`%LOCALAPPDATA%\Missive\cache`), hors du profil itinérant : ils ne sont pas recopiés sur les
-  autres ordinateurs d'un compte de domaine. Pinson les y déplace depuis
-  `%APPDATA%\Missive\bridge` au premier démarrage de cette version.
-- Les journaux techniques (`%LOCALAPPDATA%\Missive\logs`) ne contiennent ni texte de message, ni
-  noms, ni cookies. « Paramètres → Copier le diagnostic » vous permet de les partager pour signaler
-  un bug.
-- Aucune télémétrie.
+Pinson n'a ni serveur ni télémétrie. L'app parle à Meta pour vos messages et à GitHub pour ses mises à
+jour.
 
-## Compiler depuis les sources
+Pinson ne voit jamais votre mot de passe. Il garde les cookies de session, que Windows chiffre sur votre
+disque (DPAPI) avec le cache des messages. Les clés du chiffrement de bout en bout et les photos et
+fichiers téléchargés, eux, ne sont pas chiffrés par Pinson : seul votre compte Windows les protège.
 
-Prérequis : Rust stable (MSVC sous Windows, Xcode sous macOS) et Go 1.26+.
+L'app s'appelait Missive, et ses dossiers portent encore ce nom :
+
+| Dossier | Contenu |
+|---|---|
+| `%APPDATA%\Missive` | session, réglages, cache des messages, clés de chiffrement |
+| `%LOCALAPPDATA%\Missive\cache` | médias téléchargés, miniatures, photos de profil |
+| `%LOCALAPPDATA%\Missive\logs` | journaux techniques, sans texte de message, ni noms, ni cookies |
+
+## Bugs et idées
+
+Dans l'app, ouvrez les Paramètres et choisissez « Signaler un problème » : le diagnostic est copié et un
+formulaire s'ouvre ici, sur GitHub. Vous pouvez aussi
+[ouvrir le formulaire directement](https://github.com/Lramelot/Pinson/issues/new/choose). Tout y est
+public, donc n'y mettez ni message privé ni nom.
+
+## Compiler soi-même
+
+Il faut Rust stable (avec MSVC sous Windows, ou Xcode sous macOS) et Go 1.26 ou plus récent.
 
 ```bash
 cd bridge && CGO_ENABLED=0 go build -o missive-bridge.exe . && cd ..
-cargo build --release
-```
-
-L'application cherche `missive-bridge(.exe)` à côté de son exécutable, puis dans `bridge/`, ou au
-chemin donné par la variable `MISSIVE_BRIDGE`.
-
-Mode démo, sans réseau et avec de fausses conversations (c'est ce mode qui a servi aux captures) :
-
-```bash
 cargo run -- --demo
 ```
 
-Pour produire l'installeur Windows : `packaging/build-windows.ps1` (voir
-[packaging/README.md](packaging/README.md)).
+`--demo` lance l'app hors connexion avec des discussions inventées, pratique pour l'essayer sans compte.
+Pour une vraie compilation : `cargo build --release`. L'app cherche `missive-bridge(.exe)` à côté de son
+exécutable, puis dans `bridge/`, ou là où pointe la variable `MISSIVE_BRIDGE`.
 
-## Architecture
-
-| Dossier | Rôle |
+| Dossier | Contenu |
 |---|---|
-| `app/` | Interface Rust (GPUI) |
-| `bridge/` | `missive-bridge`, processus Go basé sur mautrix-meta (`messagix` pour Messenger, whatsmeow pour le chiffrement de bout en bout) |
-| `docs/bridge-protocol.md` | Protocole JSON lines entre l'interface et le bridge |
-| `packaging/` | Installeur Windows (Velopack) et paquet macOS |
-
-L'interface lance le bridge en processus enfant et lui parle sur stdin/stdout.
-
-![Sélecteur d'emojis](docs/images/emojis.png)
+| `app/` | l'interface, en Rust |
+| `bridge/` | le processus Go qui parle à Meta, avec mautrix-meta et whatsmeow |
+| `docs/bridge-protocol.md` | le protocole JSON entre les deux, sur stdin et stdout |
+| `packaging/` | l'installeur Windows et le paquet macOS ([notes](packaging/README.md)) |
 
 ## Licence
 
-AGPL-3.0-or-later. Le bridge dépend de mautrix-meta, lui-même sous AGPL-3.0. La police Figtree est
-distribuée sous licence SIL Open Font License (`app/assets/fonts/Figtree-OFL.txt`).
+[AGPL-3.0-or-later](LICENSE), comme mautrix-meta. La police Figtree est sous
+[SIL Open Font License](app/assets/fonts/Figtree-OFL.txt). Messenger et Facebook sont des marques de Meta.

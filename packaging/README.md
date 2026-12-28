@@ -81,7 +81,6 @@ raccourcis existants qui pointent dans le dossier d'installation (`%LOCALAPPDATA
 ne revient pas (journal : `%LOCALAPPDATA%\velopack\velopack_Pinson.log`, lignes `Will update all
 current shortcuts`).
 
-Une version installée ne recrée donc pas non plus un raccourci supprimé.
 
 ## Notifications
 

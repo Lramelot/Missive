@@ -1,5 +1,5 @@
 name: Signaler un problème / Report a problem
-description: Quelque chose ne marche pas / Something does not work
+description: Quelque chose ne marche pas / Something isn't working
 labels: [bug]
 body:
   - type: markdown
@@ -7,7 +7,7 @@ body:
       value: |
         **Ce formulaire est public.** N'y mettez ni message privé, ni nom, ni code PIN, ni mot de passe. Cachez les noms sur vos captures.
 
-        **This form is public.** Leave out private messages, names, your PIN and passwords. Hide names on your screenshots.
+        **This form is public.** Leave out private messages, names, your PIN and passwords. Hide names in your screenshots.
   - type: textarea
     id: description
     attributes:

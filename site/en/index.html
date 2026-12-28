@@ -8,6 +8,12 @@
 <meta property="og:title" content="Pinson, a desktop app for Messenger">
 <meta property="og:description" content="Free, unofficial client to chat on Messenger from Windows. Encrypted chats, scheduled messages, advanced search, no telemetry.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://lramelot.github.io/Pinson/en/">
+<meta property="og:image" content="https://lramelot.github.io/Pinson/apercu-en.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Pinson, a desktop app for Messenger">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="alternate" hreflang="fr" href="../">
 <link rel="icon" href="../logo.svg" type="image/svg+xml">
 <link rel="preload" href="../figtree.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,7 +27,7 @@
 <section class="intro">
   <h1>Messenger, in a real desktop app</h1>
   <div>
-    <p>Pinson is a free, unofficial client for Windows. All your chats, encrypted ones included, with no news feed and no ads.</p>
+    <p>Pinson is a free, unofficial client for Windows. All your chats, encrypted ones included, with no news feed and no ads. Meta shut down its own Messenger app for Windows in December 2025.</p>
     <a class="get" href="https://github.com/Lramelot/Pinson/releases/latest/download/Pinson-win-Setup.exe">Download for Windows</a>
     <span class="small">Free of charge. Read about <a href="#risk">the risk to your account</a> first.</span>
   </div>
@@ -41,16 +47,16 @@
     </div>
     <h2>Do my messages go through your servers?</h2>
     <div class="reply">
-      <p>No, there are none. Pinson talks straight to Meta's servers, and asks GitHub for its updates. No telemetry.</p>
+      <p>No, Pinson has no servers. It talks directly to Meta's, and checks GitHub for updates. It sends no telemetry.</p>
       <p>You sign in on Messenger's own page, in a built-in window: Pinson never sees your password. It keeps the session cookies, encrypted on your disk by Windows.</p>
-      <p>Downloaded photos and files are kept there unencrypted, under your Windows account.</p>
+      <p>Downloaded photos and files are also kept on your disk, but unencrypted, under your Windows account.</p>
     </div>
     <h2>What do I get out of it?</h2>
     <div class="reply">
       <ul>
       <li>Write a message now and schedule it for tomorrow morning.</li>
       <li>Find a photo with <code>from:Hugo</code> <code>has:photo</code> <code>before:march 2025</code>.</li>
-      <li>Read without sending a read receipt.</li>
+      <li>Read messages without sending read receipts.</li>
       <li>Mute notifications at night, except for certain people or words.</li>
       <li>Export a chat to HTML, Markdown or JSON, media included.</li>
       </ul>
@@ -61,8 +67,8 @@
     </div>
     <h2>Windows shows me a warning. Is that normal?</h2>
     <div class="reply">
-      <p>It can happen: the installer is not signed yet. Windows then says “Windows protected your PC”. Choose “More info”, then “Run anyway”.</p>
-      <p>GitHub builds the installer in public, from the source code.</p>
+      <p>It can happen, because the installer is not signed yet. If you see “Windows protected your PC”, choose “More info”, then “Run anyway”.</p>
+      <p>The installer is built publicly on GitHub, from the source code.</p>
     </div>
     <h2>What about Mac?</h2>
     <div class="reply">

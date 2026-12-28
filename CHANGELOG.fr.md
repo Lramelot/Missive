@@ -11,6 +11,8 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 ### Modifié
 
 - La démo (`--demo`) suit la langue de l'app : ses conversations fictives existent aussi en anglais.
+- Les textes de l'app ont été relus, en français comme en anglais : même vouvoiement partout, heures
+  en AM/PM dans le menu d'envoi programmé en anglais.
 
 ## [0.4.0] - 2026-12-28
 
@@ -35,7 +37,7 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
   trois conversations, une seule notification les résume.
 - Un bouton « Resynchroniser » dans Paramètres > Diagnostic relit la liste et les conversations
   affichées. Un bouton « Réessayer » apparaît en haut de la fenêtre quand la connexion est en erreur.
-- Une coupure des seules discussions chiffrées s'affiche en haut de la fenêtre.
+- Quand seules les discussions chiffrées sont coupées, un message l'indique en haut de la fenêtre.
 
 ### Corrigé
 
@@ -46,8 +48,8 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 - Les conversations chiffrées récupèrent aussi les modifications, suppressions et réactions faites
   pendant l'absence. Un message d'abord illisible est récupéré peu après.
 - Quand une conversation passe au chiffrement, ses anciens messages restent visibles.
-- Un message supprimé pour vous ne revient plus.
-- Les non-lus correspondent mieux aux messages réellement non lus, y compris après une lecture ou une
+- Un message que vous avez supprimé pour vous ne revient plus.
+- Le compteur de non-lus est plus juste, y compris après une lecture ou une
   réponse sur un autre appareil.
 - Une conversation ouverte n'est plus marquée comme lue quand la fenêtre est cachée ou en
   arrière-plan.
@@ -65,7 +67,7 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 - Les messages reçus pendant que Missive était fermé ou hors connexion ne manquent plus :
   - ouvrir une conversation récupère ses messages manquants, même quand elle avait déjà été chargée
-    en la survolant dans la liste ;
+    au survol dans la liste ;
   - quand plus d'une page de messages a été manquée, Missive remonte jusqu'aux messages qu'il
     connaissait déjà au lieu de laisser un trou dans la conversation ;
   - quand la session enregistrée a expiré, Missive se reconnecte avec une session neuve au lieu
@@ -85,7 +87,7 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 - Les messages vocaux peuvent se lire en 1,25×, 1,5× ou 2× sans que la voix devienne aiguë. Le
   bouton de vitesse apparaît sur le vocal en cours de lecture, et la vitesse choisie est mémorisée.
-- Les vidéos se lisent dans une fenêtre de Missive, avec le son, l'avance et le plein écran, au lieu
+- Les vidéos se lisent dans une fenêtre de Missive, avec le son, une barre de lecture et le plein écran, au lieu
   de s'ouvrir dans une autre application. Une vidéo que Missive ne sait pas décoder s'ouvre toujours
   dans le lecteur par défaut. Échap ferme la fenêtre.
 
@@ -112,7 +114,7 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 ### Corrigé
 
-- Dans les conversations chiffrées de bout en bout en tête-à-tête, un message supprimé ou modifié par
+- Dans les conversations à deux chiffrées de bout en bout, un message supprimé ou modifié par
   l'autre personne est désormais réellement supprimé ou modifié. Avant, le changement était ignoré.
 - Un bridge qui ne répond plus ne bloque plus l'app : chaque requête a désormais un délai maximal, et
   les images et avatars continuent de se charger après un incident.
@@ -121,7 +123,7 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 - Une valeur inconnue dans le fichier de réglages (après un retour à une version précédente, par
   exemple) ne réinitialise plus tous les réglages : les réglages valides sont conservés et une copie
   du fichier est gardée.
-- Les messages de la même milliseconde ne sont plus perdus au chargement de l'historique ancien.
+- Les messages envoyés à la même milliseconde ne sont plus perdus au chargement de l'historique ancien.
 - L'indicateur « en train d'écrire… » disparaît de lui-même si l'événement de fin se perd.
 - Les fenêtres de conversation détachées se mettent à jour après une modification, une réaction ou
   un vote.
@@ -153,8 +155,8 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 - Les messages reçus pendant la mise en veille de l'ordinateur apparaissent dans la conversation
   ouverte, et plus seulement dans l'aperçu de la barre latérale.
-- Au réveil ou après une reconnexion, les conversations récentes dont la dernière activité dépasse
-  le dernier message connu récupèrent les messages manquants.
+- Au réveil ou après une reconnexion, les conversations récentes dont la dernière activité est postérieure
+  au dernier message connu récupèrent les messages manquants.
 - L'ouverture d'une conversation récupère les messages plus récents que le cache local.
 - L'aperçu de la barre latérale suit le message enregistré le plus récent, même quand Meta signale
   une activité sans envoyer le message.
@@ -195,7 +197,7 @@ Première version publique.
   connexion n'échoue plus.
 - La fenêtre de connexion est plus large, pour que les bannières de cookies de Meta tiennent.
 - Le champ du code PIN Messenger accepte au plus 6 chiffres.
-- Faire défiler les Paramètres, le code PIN, la galerie ou la visionneuse ne fait plus défiler la
+- Faire défiler les Paramètres, la fenêtre du code PIN, la galerie ou la visionneuse ne fait plus défiler la
   conversation derrière.
 - La barre de défilement est toujours visible. Les Paramètres gardent leur bouton de fermeture en
   haut pendant que leur contenu défile.
