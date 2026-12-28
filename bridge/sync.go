@@ -182,8 +182,10 @@ type messagixStateView struct {
 	}
 }
 
-func messagixSyncConfig(client *messagix.Client) (int64, string, error) {
+func (b *MetaBackend) messagixSyncConfig(client *messagix.Client) (int64, string, error) {
+	b.stateMu.Lock()
 	raw, err := client.DumpState()
+	b.stateMu.Unlock()
 	if err != nil {
 		return 0, "", err
 	} else if raw == nil {
@@ -203,7 +205,7 @@ func parseMessagixSyncConfig(raw []byte) (int64, string, error) {
 }
 
 func (b *MetaBackend) syncE2EEThreadList(ctx context.Context, client *messagix.Client) error {
-	version, params, err := messagixSyncConfig(client)
+	version, params, err := b.messagixSyncConfig(client)
 	if err != nil {
 		return err
 	}
@@ -220,7 +222,7 @@ func (b *MetaBackend) syncE2EEThreadList(ctx context.Context, client *messagix.C
 		Int("hybrid_rows", len(tbl.LSVerifyHybridThreadExists)).
 		Msg("Synced encrypted thread list")
 	b.handleTable(tbl, modeHistory)
-	client.PostHandlePublishResponse(tbl)
+	b.applySync(client, tbl)
 	return nil
 }
 
@@ -376,7 +378,7 @@ func (b *MetaBackend) requestThreads(ctx context.Context, client *messagix.Clien
 		if lsTaskFailure(tbl) != nil {
 			return nil, false, errors.New("Meta rejected the thread list request")
 		}
-		client.PostHandlePublishResponse(threadRangesOnly(tbl))
+		b.applySync(client, threadRangesOnly(tbl))
 		end = inboxRange(tbl)
 		if end != nil || len(tbl.LSDeleteThenInsertThread)+len(tbl.LSUpdateOrInsertThread) > 0 {
 			return end, false, nil

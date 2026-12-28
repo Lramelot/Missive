@@ -79,8 +79,12 @@ func TestRefusedCatchUpsStopTogether(t *testing.T) {
 	if stopped > 20 {
 		t.Fatalf("%d requests for 30 late threads while Meta refuses them", stopped)
 	}
+	waiting := slices.IndexFunc(b.store.ListThreads(0), func(thread Thread) bool {
+		_, asked := b.checks.Load(thread.ID)
+		return !asked
+	})
 	for range 5 {
-		openThread(t, b, "129")
+		openThread(t, b, b.store.ListThreads(0)[waiting].ID)
 	}
 	if got := asked.Load() - stopped; got != 2 {
 		t.Fatalf("an opened thread must be asked for once, got %d requests", got)

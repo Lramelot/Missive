@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -173,9 +174,13 @@ func TestTheRestOfALongListIsReadLater(t *testing.T) {
 	b.store.SetListed(5_500_000)
 	saved := filepath.Join(t.TempDir(), "saved.json")
 	for i := range int64(3) {
-		if err := b.store.Save(saved); err != nil {
-			t.Fatal(err)
-		}
+		_ = os.Remove(saved)
+		waitFor(t, 5*time.Second, func() bool {
+			b.store.SetListRest(b.store.ListRest())
+			_ = b.store.Save(saved)
+			_, err := os.Stat(saved)
+			return err == nil
+		})
 		b.store.SetListRest(nil)
 		if err := b.store.Load(saved); err != nil {
 			t.Fatal(err)

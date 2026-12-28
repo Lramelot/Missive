@@ -14,6 +14,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
@@ -413,6 +414,12 @@ func (b *MetaBackend) currentUser() User {
 		return User{}
 	}
 	return b.sess.User
+}
+
+func (b *MetaBackend) applySync(client *messagix.Client, tbl *table.LSTable) {
+	b.stateMu.Lock()
+	defer b.stateMu.Unlock()
+	client.PostHandlePublishResponse(tbl)
 }
 
 func (b *MetaBackend) saveState(client *messagix.Client, force bool) {

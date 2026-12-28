@@ -453,7 +453,7 @@ func (b *MetaBackend) handleMetaEvent(client *messagix.Client, ctx context.Conte
 			b.freezeGapFloors()
 		}
 		b.handleTable(evt, modeLive)
-		client.PostHandlePublishResponse(evt)
+		b.applySync(client, evt)
 		b.noteStreamTable(evt)
 		b.saveState(client, false)
 	case *messagix.ConnectedEvent:
