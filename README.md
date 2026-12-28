@@ -42,7 +42,7 @@ for Windows and Mac in December 2025.
 - Export a chat to HTML, Markdown or JSON, with all its photos and files.
 - Write while offline: your messages leave when the network comes back.
 
-<br clear="both">
+<br clear="all">
 
 <img src="docs/images/schedule-en.png" width="860" alt="The schedule menu: tonight, tomorrow, Monday, or pick a date">
 

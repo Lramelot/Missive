@@ -42,7 +42,7 @@ pour Windows et Mac en décembre 2025.
 - Exporter une discussion en HTML, Markdown ou JSON, avec toutes ses photos et ses fichiers.
 - Écrire hors connexion : les messages partent au retour du réseau.
 
-<br clear="both">
+<br clear="all">
 
 <img src="docs/images/programmer.png" width="860" alt="Le menu d'envoi programmé : ce soir, demain, lundi, ou choisir une date">
 
