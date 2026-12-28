@@ -7,11 +7,26 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
 ### Changed
 
 - The demo (`--demo`) follows the app language: its made-up chats are now available in English too.
 - App wording has been reviewed in both languages, and the English schedule menu now shows AM/PM
   times.
+
+### Fixed
+
+- Messages could stay missing at the end of a group chat. Pinson only looked at the top of the chat
+  list to find out what it had missed; it now reads the list back to its last visit.
+- Opening a chat, or using "Resync", now asks Messenger for its latest messages, even when nothing
+  announced new ones. If a request gets no answer, Pinson asks in another way, then tries again.
+- When the connection looks fine but no longer delivers messages, Pinson notices and reconnects.
+- A message that could not be decrypted at first is looked for again for a week, and a message is no
+  longer dropped because one of its reactions could not be read.
+- Text written next to a link was sometimes hidden by the link preview.
+- A message being sent, or that failed to send, no longer disappears when its chat reloads.
+- The line announcing a new poll option is shown again.
 
 ## [0.4.0] - 2026-12-28
 
@@ -190,7 +205,8 @@ First public release.
   scrolls.
 - Opening the detached window no longer crashes the app.
 
-[Unreleased]: https://github.com/Lramelot/Pinson/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Lramelot/Pinson/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Lramelot/Pinson/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Lramelot/Pinson/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/Lramelot/Pinson/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Lramelot/Pinson/compare/v0.3.3...v0.3.4

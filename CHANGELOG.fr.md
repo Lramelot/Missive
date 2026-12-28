@@ -8,11 +8,30 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+## [0.4.1] - 2026-12-28
+
 ### Modifié
 
 - La démo (`--demo`) suit la langue de l'app : ses conversations fictives existent aussi en anglais.
 - Les textes de l'app ont été relus, en français comme en anglais : même vouvoiement partout, heures
   en AM/PM dans le menu d'envoi programmé en anglais.
+
+### Corrigé
+
+- Des messages pouvaient manquer durablement à la fin d'une conversation de groupe. Pinson ne
+  regardait que le haut de la liste des conversations pour savoir ce qu'il avait manqué ; il la relit
+  maintenant jusqu'à son dernier passage.
+- Ouvrir une conversation ou utiliser « Resynchroniser » redemande ses derniers messages à Messenger,
+  même si rien n'en annonçait de nouveaux. Si une demande reste sans réponse, Pinson la formule
+  autrement, puis réessaie.
+- Quand la connexion semble bonne mais ne livre plus aucun message, Pinson s'en aperçoit et se
+  reconnecte.
+- Un message d'abord indéchiffrable est recherché pendant une semaine, et un message n'est plus perdu
+  parce qu'une de ses réactions est illisible.
+- Le texte écrit à côté d'un lien était parfois masqué par l'aperçu du lien.
+- Un message en cours d'envoi, ou dont l'envoi a échoué, ne disparaît plus quand sa conversation se
+  recharge.
+- La ligne qui annonce une nouvelle option de sondage s'affiche de nouveau.
 
 ## [0.4.0] - 2026-12-28
 
@@ -203,7 +222,8 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Pinson/compare/v0.4.0...HEAD
+[Non publié]: https://github.com/Lramelot/Pinson/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Lramelot/Pinson/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Lramelot/Pinson/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/Lramelot/Pinson/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Lramelot/Pinson/compare/v0.3.3...v0.3.4
