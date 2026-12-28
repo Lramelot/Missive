@@ -8,7 +8,7 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
-## [0.4.0] - 2026-12-27
+## [0.4.0] - 2026-12-28
 
 ### Modifié
 
