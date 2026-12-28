@@ -91,13 +91,14 @@ jobs:
 
   macos-build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: arm64
             target: aarch64-apple-darwin
           - arch: x86_64
             target: x86_64-apple-darwin
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
         with:
@@ -124,7 +125,7 @@ jobs:
   macos:
     needs: [windows, macos-build]
     if: ${{ !cancelled() && needs.macos-build.result == 'success' && (inputs.tag || (github.ref_type == 'tag' && needs.windows.result == 'success')) }}
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
