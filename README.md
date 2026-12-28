@@ -31,7 +31,7 @@ for Windows and Mac in December 2025.
 
 ## What it adds to Messenger
 
-<img align="right" width="300" src="docs/images/search-en.png" alt="Search results for from:Ryan, grouped by chat">
+<img align="right" width="270" src="docs/images/search-en.png" alt="Search results for from:Ryan, grouped by chat">
 
 - Schedule a message for tonight, or for a date in the coming year (Pinson has to be running then).
 - Search with `from:Ryan`, `in:Roommates`, `has:photo` or `before:march 2025`.
@@ -42,7 +42,7 @@ for Windows and Mac in December 2025.
 - Export a chat to HTML, Markdown or JSON, with all its photos and files.
 - Write while offline: your messages leave when the network comes back.
 
-<br clear="all">
+<br clear="all"><br>
 
 <img src="docs/images/schedule-en.png" width="860" alt="The schedule menu: tonight, tomorrow, Monday, or pick a date">
 

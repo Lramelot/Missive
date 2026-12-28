@@ -31,7 +31,7 @@ pour Windows et Mac en décembre 2025.
 
 ## Ce que Pinson ajoute à Messenger
 
-<img align="right" width="300" src="docs/images/recherche.png" alt="Résultats de la recherche de:Lucas, regroupés par discussion">
+<img align="right" width="270" src="docs/images/recherche.png" alt="Résultats de la recherche de:Lucas, regroupés par discussion">
 
 - Programmer un message pour ce soir, ou pour une date dans l'année (Pinson doit alors être ouvert).
 - Chercher avec `de:Lucas`, `dans:Coloc`, `a:photo` ou `avant:mars 2025`.
@@ -42,7 +42,7 @@ pour Windows et Mac en décembre 2025.
 - Exporter une discussion en HTML, Markdown ou JSON, avec toutes ses photos et ses fichiers.
 - Écrire hors connexion : les messages partent au retour du réseau.
 
-<br clear="all">
+<br clear="all"><br>
 
 <img src="docs/images/programmer.png" width="860" alt="Le menu d'envoi programmé : ce soir, demain, lundi, ou choisir une date">
 
