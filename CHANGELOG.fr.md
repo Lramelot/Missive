@@ -8,6 +8,11 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+### Corrigé
+
+- Sous Windows, le menu de l'icône près de l'horloge ne s'ouvre plus en partie derrière la barre des
+  tâches.
+
 ## [0.4.1] - 2026-12-28
 
 ### Modifié

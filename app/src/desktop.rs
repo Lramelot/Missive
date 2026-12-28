@@ -12,6 +12,8 @@ pub struct Tray {
     quit_id: tray_icon::menu::MenuId,
     open_item: tray_icon::menu::MenuItem,
     quit_item: tray_icon::menu::MenuItem,
+    #[cfg(windows)]
+    events: std::sync::mpsc::Receiver<tray_icon::TrayIconEvent>,
     unread: u32,
 }
 
@@ -30,6 +32,76 @@ fn icon(unread: u32) -> Option<tray_icon::Icon> {
         .ok()
 }
 
+#[cfg(windows)]
+fn clamp_to_area(x: i32, y: i32, area: &windows_sys::Win32::Foundation::RECT) -> (i32, i32) {
+    (
+        x.min(area.right - 1).max(area.left),
+        y.min(area.bottom - 1).max(area.top),
+    )
+}
+
+#[cfg(windows)]
+fn show_tray_menu(hwnd: isize, menu: isize, x: i32, y: i32) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        PostMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TrackPopupMenu, WM_NULL,
+    };
+    unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let (x, y) = if GetMonitorInfoW(monitor, &mut info) != 0 {
+            clamp_to_area(x, y, &info.rcWork)
+        } else {
+            (x, y)
+        };
+        SetForegroundWindow(hwnd as _);
+        TrackPopupMenu(
+            menu as _,
+            TPM_BOTTOMALIGN | TPM_LEFTALIGN,
+            x,
+            y,
+            0,
+            hwnd as _,
+            std::ptr::null(),
+        );
+        PostMessageW(hwnd as _, WM_NULL, 0, 0);
+    }
+}
+
+#[cfg(windows)]
+fn forward_tray_events(
+    menu: isize,
+) -> (
+    std::sync::Arc<std::sync::atomic::AtomicIsize>,
+    std::sync::mpsc::Receiver<tray_icon::TrayIconEvent>,
+) {
+    use std::sync::atomic::Ordering;
+    let owner = std::sync::Arc::new(std::sync::atomic::AtomicIsize::new(0));
+    let (sender, events) = std::sync::mpsc::channel();
+    let hwnd = owner.clone();
+    tray_icon::TrayIconEvent::set_event_handler(Some(move |event| match event {
+        tray_icon::TrayIconEvent::Click {
+            button: tray_icon::MouseButton::Right,
+            button_state: tray_icon::MouseButtonState::Up,
+            position,
+            ..
+        } => {
+            let hwnd = hwnd.load(Ordering::Relaxed);
+            if hwnd != 0 {
+                show_tray_menu(hwnd, menu, position.x as i32, position.y as i32);
+            }
+        }
+        event => {
+            let _ = sender.send(event);
+        }
+    }));
+    (owner, events)
+}
+
 impl Tray {
     pub fn create() -> Option<Self> {
         use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -39,20 +111,30 @@ impl Tray {
         let quit = MenuItem::new(t!("desktop.tray.quit"), true, None);
         menu.append_items(&[&open, &PredefinedMenuItem::separator(), &quit])
             .ok()?;
+        #[cfg(windows)]
+        let (owner, events) = {
+            use tray_icon::menu::ContextMenu;
+            forward_tray_events(menu.hpopupmenu())
+        };
         let icon = tray_icon::TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
+            .with_menu_on_right_click(cfg!(not(windows)))
             .with_tooltip("Pinson")
             .with_icon(icon(0)?)
             .build()
             .map_err(|err| eprintln!("[app] tray icon unavailable: {err}"))
             .ok()?;
+        #[cfg(windows)]
+        owner.store(icon.window_handle() as isize, std::sync::atomic::Ordering::Relaxed);
         Some(Self {
             icon,
             open_id: open.id().clone(),
             quit_id: quit.id().clone(),
             open_item: open,
             quit_item: quit,
+            #[cfg(windows)]
+            events,
             unread: 0,
         })
     }
@@ -65,7 +147,11 @@ impl Tray {
 
     pub fn poll(&self) -> Vec<TrayAction> {
         let mut actions = Vec::new();
-        while let Ok(event) = tray_icon::TrayIconEvent::receiver().try_recv() {
+        #[cfg(windows)]
+        let events = &self.events;
+        #[cfg(not(windows))]
+        let events = tray_icon::TrayIconEvent::receiver();
+        while let Ok(event) = events.try_recv() {
             if let tray_icon::TrayIconEvent::Click {
                 button: tray_icon::MouseButton::Left,
                 button_state: tray_icon::MouseButtonState::Up,
@@ -430,7 +516,16 @@ pub fn started_in_background() -> bool {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::remove_local_files_in;
+    use super::{clamp_to_area, remove_local_files_in};
+
+    #[::core::prelude::v1::test]
+    fn tray_menu_opens_outside_the_taskbar() {
+        let area = |left, top, right, bottom| windows_sys::Win32::Foundation::RECT { left, top, right, bottom };
+        assert_eq!(clamp_to_area(2300, 1412, &area(0, 0, 2560, 1392)), (2300, 1391));
+        assert_eq!(clamp_to_area(2300, 1380, &area(0, 0, 2560, 1392)), (2300, 1380));
+        assert_eq!(clamp_to_area(2300, 10, &area(0, 48, 2560, 1440)), (2300, 48));
+        assert_eq!(clamp_to_area(-20, 900, &area(-1920, 0, -60, 1080)), (-61, 900));
+    }
 
     #[::core::prelude::v1::test]
     fn uninstall_clears_cache_and_logs_but_never_another_install() {

@@ -7,6 +7,10 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the menu of the icon near the clock no longer opens partly behind the taskbar.
+
 ## [0.4.1] - 2026-12-28
 
 ### Changed
