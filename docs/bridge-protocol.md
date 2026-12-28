@@ -1,8 +1,9 @@
-# Missive bridge protocol (v1)
+# Pinson bridge protocol (v1)
 
-Missive is split in two processes:
+Pinson (formerly Missive) is split in two processes:
 
-- `app/` — the desktop UI, pure Rust (GPUI via `gpui-kit`). Owns the window, notifications, local cache.
+- `app/` — the desktop UI, pure Rust (GPUI via `gpui-kit`). Owns the window, notifications, settings, drafts and scheduled
+  messages.
 - `bridge/` — `missive-bridge`, a Go executable built on `go.mau.fi/mautrix-meta/pkg/messagix`
   (and whatsmeow for end-to-end encrypted chats). Owns the Messenger session. No UI, no Matrix.
 

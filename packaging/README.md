@@ -19,7 +19,7 @@ Tout est généré dans `target/packaging/` (ignoré par Git).
 
 ## Prérequis
 
-- Rust stable, Go 1.26+
+- Rust stable, Go 1.27+
 - SDK .NET et l'outil `vpk`, dans la même version que la crate : `dotnet tool install -g vpk --version 1.2.161`
 - macOS : Xcode (outils en ligne de commande), cibles Rust `aarch64-apple-darwin` et `x86_64-apple-darwin`
 

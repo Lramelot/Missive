@@ -94,14 +94,15 @@ Issues are public, so leave private messages and names out of them.
 
 ## Build it yourself
 
-You need stable Rust (with MSVC on Windows, or Xcode on macOS) and Go 1.26 or later.
+You need stable Rust (with MSVC on Windows, or Xcode on macOS) and Go 1.27 or later.
 
-```bash
-cd bridge && CGO_ENABLED=0 go build -o missive-bridge.exe . && cd ..
+```
+go -C bridge build -o missive-bridge.exe .
 cargo run -- --demo
 ```
 
-`--demo` starts the app offline with made-up chats, which is handy for trying it without an account.
+On macOS, name the first output `missive-bridge`, without `.exe`. `--demo` starts the app with made-up chats, which is
+handy for trying it without an account.
 For a real build, use `cargo build --release`. The app looks for `missive-bridge(.exe)` next to its
 executable, then in `bridge/`, or wherever the `MISSIVE_BRIDGE` variable points.
 
@@ -109,8 +110,14 @@ executable, then in `bridge/`, or wherever the `MISSIVE_BRIDGE` variable points.
 |---|---|
 | `app/` | the interface, in Rust |
 | `bridge/` | the Go process that talks to Meta, through mautrix-meta and whatsmeow |
-| `docs/bridge-protocol.md` | the JSON protocol between the two, over stdin and stdout (in French) |
+| `docs/bridge-protocol.md` | the JSON protocol between the two, over stdin and stdout |
 | `packaging/` | the Windows installer and the macOS package ([notes in French](packaging/README.md)) |
+
+## Contributing
+
+Bug reports, ideas, translations and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the
+tests and pull requests, and [docs/architecture.md](docs/architecture.md) explains how the code fits together. If
+you work with an AI agent, [AGENTS.md](AGENTS.md) is for it.
 
 ## License
 
