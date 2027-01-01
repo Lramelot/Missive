@@ -128,6 +128,13 @@ type MetaBackend struct {
 	lsRevives         int
 	silences          int
 	silentReload      time.Time
+	bumpPending       bool
+	lastBump          time.Time
+	idleBumps         int
+	openWriteChecked  time.Time
+	streamEnds        int
+	lastStreamEnd     time.Time
+	streamEndSeen     int64
 	gapCursors        sync.Map
 	opened            sync.Map
 	archivedLive      sync.Map

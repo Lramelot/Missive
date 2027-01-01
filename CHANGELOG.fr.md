@@ -12,6 +12,9 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 - Sous Windows, le menu de l'icône près de l'horloge ne s'ouvre plus en partie derrière la barre des
   tâches.
+- Les messages arrivent plus vite dans les conversations où Meta signale un changement sans envoyer le
+  message. Ils pouvaient mettre jusqu'à 15 minutes à s'afficher.
+- Quand Meta ferme le flux des messages alors que la connexion reste ouverte, Pinson le rouvre aussitôt.
 
 ## [0.4.1] - 2026-12-28
 

@@ -137,7 +137,9 @@ with machine-readable details.
 
 Live vs history: `message` events are only emitted for messages received live (or sent by us), never
 for history/backfill/restore — the app raises desktop notifications on `message` events. Messages that
-arrived while the bridge was not listening come through `messages_backfilled` with `missed: true`.
+arrived while the bridge was not listening come through `messages_backfilled` with `missed: true`. So do
+messages that Meta only announces: for some threads, the live stream carries a new sequence number and no
+content, and the bridge then reads the recent threads itself.
 
 Paging rule (`messages` with `before_ms`, `media_history`): a page never splits a group of items that
 share the same `timestamp_ms` — if the limit falls inside such a group, the page is extended to include

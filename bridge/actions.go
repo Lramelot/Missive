@@ -461,7 +461,7 @@ func (b *MetaBackend) uploadSentToHistory(chat types.JID, messageID, deletedID s
 		if err == nil {
 			franking := hmac.New(sha256.New, metadata.GetFrankingKey())
 			franking.Write(transportBytes)
-			err = historyClient.UploadSentMessage(ctx, &securehistory.MinosSentMessage{
+			err = uploadSentMessage(ctx, historyClient, &securehistory.MinosSentMessage{
 				BackupID:       backupID,
 				SenderID:       selfID,
 				OtherUserID:    otherID,
@@ -478,6 +478,19 @@ func (b *MetaBackend) uploadSentToHistory(chat types.JID, messageID, deletedID s
 			b.log.Warn().Err(err).Msg("Failed to upload sent message to encrypted history")
 		}
 	})
+}
+
+func uploadSentMessage(ctx context.Context, client *securehistory.Client, msg *securehistory.MinosSentMessage) error {
+	recipients, err := client.FetchMinosRecipients(ctx, msg.SenderID, msg.OtherUserID)
+	if err != nil {
+		return err
+	}
+	msg.Recipients = recipients
+	result, err := client.UploadSentMessages(ctx, []*securehistory.MinosSentMessage{msg})
+	if err != nil {
+		return err
+	}
+	return result.Errors[0]
 }
 
 func messageKeyFor(rec threadRec, msg Message, self string) *waCommon.MessageKey {

@@ -177,6 +177,8 @@ func (b *MetaBackend) resetAccountState() {
 	b.historyBackup = nil
 	b.silences, b.silentReload = 0, time.Time{}
 	b.lsRevives, b.lsRevived = 0, time.Time{}
+	b.idleBumps, b.lastBump, b.openWriteChecked = 0, time.Time{}, time.Time{}
+	b.streamEnds, b.lastStreamEnd = 0, time.Time{}
 	b.mu.Unlock()
 	if err := os.RemoveAll(b.cachePath(mediaDirName)); err != nil {
 		b.log.Warn().Err(err).Msg("Failed to delete media cache")
@@ -247,7 +249,8 @@ func (b *MetaBackend) Login(ctx context.Context, raw map[string]string) (User, e
 		return User{}, newError(CodeBadRequest, "missing cookies: %s", strings.Join(missing, ", "))
 	}
 
-	client := messagix.NewClient(c, b.log.With().Str("component", "messagix").Logger(), b.messagixConfig())
+	var client *messagix.Client
+	client = messagix.NewClient(c, b.messagixLogger(func() *messagix.Client { return client }), b.messagixConfig())
 	info, tbl, err := b.loadPage(ctx, client)
 	if err != nil {
 		b.log.Err(err).Msg("Login failed")
@@ -390,6 +393,11 @@ func (b *MetaBackend) loadCachedState(client *messagix.Client) bool {
 		if errors.Is(err, errSecretUnreadable) {
 			_ = os.Remove(b.path(stateFile))
 		}
+		return false
+	}
+	if !knowsOpenWrite(data) {
+		b.log.Info().Msg("Not using a connection state saved by an older version")
+		_ = os.Remove(b.path(stateFile))
 		return false
 	}
 	if err = client.LoadState(data); err != nil {

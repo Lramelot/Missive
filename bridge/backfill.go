@@ -221,9 +221,18 @@ func (b *MetaBackend) runCatchUp(ctx context.Context, rec threadRec, gen uint64)
 		}
 		return
 	}
+	if len(fresh) > 0 {
+		if !rec.E2EE {
+			b.mu.Lock()
+			b.idleBumps = 0
+			b.mu.Unlock()
+		}
+	}
 	b.planCheck(rec.ID, checkInterval)
 	b.settleCatchUp(rec, gen)
-	b.emitCaughtUp(rec.ID, fresh, b.missedSince(rec, oldest.TimestampMS))
+	since := b.missedSince(rec, oldest.TimestampMS)
+	b.logLate(slices.DeleteFunc(slices.Clone(fresh), func(m Message) bool { return m.TimestampMS < since }), false)
+	b.emitCaughtUp(rec.ID, fresh, since)
 	if _, client, ok := b.liveConnection(); ok && !rec.E2EE {
 		b.reviveLS(client, fresh, time.Now())
 	}
@@ -281,6 +290,9 @@ func (b *MetaBackend) emitCaughtUp(threadID string, fresh []Message, missedSince
 }
 
 func (b *MetaBackend) settleCatchUp(rec threadRec, gen uint64) {
+	if current, ok := b.store.Thread(rec.ID); ok {
+		rec = current
+	}
 	latest := b.store.LatestTimestamp(rec.ID)
 	if latest == 0 || rec.LastActivityMS <= latest+catchUpSlackMS {
 		b.catchUps.Delete(rec.ID)

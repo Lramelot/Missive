@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,11 +77,18 @@ func newRealHistory(client *messagix.Client) historyService {
 }
 
 func (h realHistory) GetBackup(ctx context.Context) (*securehistory.Backup, error) {
-	return h.c.GetBackup(ctx)
+	return requirePIN(h.c.GetBackup(ctx))
+}
+
+func requirePIN(backup *securehistory.Backup, err error) (*securehistory.Backup, error) {
+	if errors.Is(err, securehistory.ErrNoBackup) || err == nil && !backup.HasPIN() {
+		return nil, securehistory.ErrNoPINBackup
+	}
+	return backup, err
 }
 
 func (h realHistory) Enroll(ctx context.Context, backup *securehistory.Backup, pin []byte, userID int64, identity *keys.KeyPair, persistPending func(*securehistory.Device) error) (*securehistory.Device, error) {
-	recovery, err := h.c.RecoverPIN(ctx, backup, pin)
+	recovery, err := h.c.RecoverPIN(ctx, backup, string(pin))
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +136,7 @@ func (h realHistory) FetchPage(ctx context.Context, device *securehistory.Device
 		device = updated
 	}
 	self := strconv.FormatInt(selfID, 10)
-	for _, message := range decryptPage(ctx, page, device, chat, selfID) {
+	for _, message := range page.Decrypt(ctx, device, chat.User, selfID, chat.Server == waTypes.GroupServer) {
 		item, err := decodeArchiveMessage(chat, self, message)
 		if err != nil || item == nil {
 			continue
@@ -138,54 +144,6 @@ func (h realHistory) FetchPage(ctx context.Context, device *securehistory.Device
 		out.items = append(out.items, *item)
 	}
 	return out, nil
-}
-
-func decryptPage(ctx context.Context, page *securehistory.MessageRange, device *securehistory.Device, chat waTypes.JID, selfID int64) []*securehistory.DecryptedMessage {
-	isGroup := chat.Server == waTypes.GroupServer
-	read := page.Decrypt(ctx, device, chat.User, selfID, isGroup)
-	known := make(map[string]bool, len(read))
-	for _, message := range read {
-		known[message.ID] = true
-	}
-	one := func(message *securehistory.ArchiveMessage, protobufs securehistory.ArchiveProtobufs) *securehistory.DecryptedMessage {
-		single := *message
-		single.Protobufs = &protobufs
-		got := (&securehistory.MessageRange{Messages: []*securehistory.ArchiveMessage{&single}, MinosKeys: page.MinosKeys}).Decrypt(ctx, device, chat.User, selfID, isGroup)
-		if len(got) == 0 {
-			return nil
-		}
-		return got[0]
-	}
-	for _, message := range page.Messages {
-		if message == nil || known[message.ID] || message.Protobufs == nil || len(message.Protobufs.Supplementals)+len(message.Protobufs.MinosSupplementals) == 0 {
-			continue
-		}
-		bare := *message.Protobufs
-		bare.Supplementals, bare.MinosSupplementals = nil, nil
-		result := one(message, bare)
-		if result == nil {
-			continue
-		}
-		if result.Supplementals == nil {
-			result.Supplementals = make(map[string]*securehistory.DecryptedProtobuf)
-		}
-		for _, supplemental := range message.Protobufs.Supplementals {
-			with := bare
-			with.Supplementals = []*securehistory.ArchiveProtobuf{supplemental}
-			if got := one(message, with); got != nil {
-				maps.Copy(result.Supplementals, got.Supplementals)
-			}
-		}
-		for _, supplemental := range message.Protobufs.MinosSupplementals {
-			with := bare
-			with.MinosSupplementals = []*securehistory.MinosProtobuf{supplemental}
-			if got := one(message, with); got != nil {
-				maps.Copy(result.Supplementals, got.Supplementals)
-			}
-		}
-		read = append(read, result)
-	}
-	return read
 }
 
 func decodeBackupMessage(chat waTypes.JID, self string, message *waArmadilloBackupMessage.BackupMessage, timestampMS int64) (*events.FBMessage, error) {

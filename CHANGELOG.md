@@ -10,6 +10,9 @@ the format is based on [Keep a Changelog](https://keepachangelog.com).
 ### Fixed
 
 - On Windows, the menu of the icon near the clock no longer opens partly behind the taskbar.
+- Messages arrive faster in the conversations where Meta only announces that something changed, without sending
+  the message. They could take up to 15 minutes to appear.
+- When Meta closes the live stream of messages while the connection stays up, Pinson reopens it at once.
 
 ## [0.4.1] - 2026-12-28
 

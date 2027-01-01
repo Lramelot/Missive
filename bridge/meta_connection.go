@@ -43,7 +43,8 @@ func (b *MetaBackend) messagixConfig() *messagix.Config {
 }
 
 func (b *MetaBackend) newClientLocked() *messagix.Client {
-	client := messagix.NewClient(b.cookies, b.log.With().Str("component", "messagix").Logger(), b.messagixConfig())
+	var client *messagix.Client
+	client = messagix.NewClient(b.cookies, b.messagixLogger(func() *messagix.Client { return client }), b.messagixConfig())
 	client.SetEventHandler(func(ctx context.Context, evt any) {
 		b.handleMetaEvent(client, ctx, evt)
 	})
@@ -454,7 +455,14 @@ func (b *MetaBackend) handleMetaEvent(client *messagix.Client, ctx context.Conte
 		}
 		b.handleTable(evt, modeLive)
 		b.applySync(client, evt)
-		b.noteStreamTable(evt)
+		if isMailboxSnapshot(evt) {
+			b.catchUpSnapshot(evt)
+		} else {
+			b.noteStreamTable(evt)
+		}
+		if isMailboxBump(evt) {
+			b.noteMailboxBump(client)
+		}
 		b.saveState(client, false)
 	case *messagix.ConnectedEvent:
 		b.onConnected(client)

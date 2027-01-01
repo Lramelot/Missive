@@ -344,6 +344,7 @@ func (b *MetaBackend) emitLive(msg Message) {
 			return
 		}
 	}
+	b.logLate([]Message{msg}, true)
 	b.emitMessage(EventMessage, msg)
 }
 

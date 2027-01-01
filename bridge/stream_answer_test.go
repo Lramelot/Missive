@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -238,6 +239,7 @@ func dumpedConnection(t *testing.T, cursor string, at time.Time) []byte {
 	t.Helper()
 	configs := httpclient.NewConfigs(nil)
 	configs.VersionID = 1
+	configs.MessengerOpenWrite = true
 	configs.BrowserConfigTable.CurrentUserInitialData.AccountID = testSelf
 	configs.BrowserConfigTable.CurrentUserInitialData.UserID = testSelf
 	configs.BrowserConfigTable.CurrentUserInitialData.AppID = "1"
@@ -259,7 +261,7 @@ func dumpedConnection(t *testing.T, cursor string, at time.Time) []byte {
 func openBackend(t *testing.T, dir string) (*MetaBackend, *syncBuffer) {
 	t.Helper()
 	buf := &syncBuffer{}
-	b, err := NewMetaBackend(dir, "", NewOutput(buf, zerolog.Nop()), zerolog.Nop())
+	b, err := NewMetaBackend(dir, "", NewOutput(buf, zerolog.Nop()), zerolog.New(io.Discard).Level(zerolog.InfoLevel))
 	if err != nil {
 		t.Fatal(err)
 	}

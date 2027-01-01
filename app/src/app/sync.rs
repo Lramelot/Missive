@@ -17,6 +17,8 @@ const RESYNC_EVERY: Duration = Duration::from_secs(5);
 const RELOAD_DELAY: Duration = Duration::from_secs(2);
 const E2EE_PATIENCE: Duration = Duration::from_secs(3);
 const MISSED_QUIET: Duration = Duration::from_secs(5);
+const MISSED_RECENT_QUIET: Duration = Duration::from_secs(1);
+const MISSED_RECENT_MS: i64 = 60_000;
 const MISSED_LIMIT: Duration = Duration::from_secs(30);
 const MISSED_SEPARATELY: usize = 3;
 
@@ -35,6 +37,7 @@ pub(crate) struct Sync {
 struct Missed {
     messages: Vec<Message>,
     window: Option<(Instant, Instant)>,
+    recent: bool,
     announced: HashMap<String, i64>,
 }
 
@@ -49,12 +52,19 @@ impl Missed {
         let opened = self.window.is_none();
         let first = self.window.map_or(now, |(first, _)| first);
         self.window = Some((first, now));
+        let since = chrono::Utc::now().timestamp_millis() - MISSED_RECENT_MS;
+        self.recent = self.messages.iter().all(|m| m.timestamp_ms >= since);
         opened
     }
 
     fn wait(&self, now: Instant) -> Option<Duration> {
         let (first, last) = self.window?;
-        let due = (last + MISSED_QUIET).min(first + MISSED_LIMIT);
+        let quiet = if self.recent {
+            MISSED_RECENT_QUIET
+        } else {
+            MISSED_QUIET
+        };
+        let due = (last + quiet).min(first + MISSED_LIMIT);
         Some(due.saturating_duration_since(now))
     }
 
@@ -522,6 +532,17 @@ mod tests {
         assert_eq!(missed.wait(at(30)), None);
         assert!(missed.collect(&[message("c1", "c", 3)], at(31)));
         assert_eq!(missed.wait(at(36)), Some(Duration::ZERO));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_message_just_sent_is_announced_sooner() {
+        let start = Instant::now();
+        let sent = chrono::Utc::now().timestamp_millis();
+        let mut missed = Missed::default();
+        assert!(missed.collect(&[message("a1", "a", sent)], start));
+        assert_eq!(missed.wait(start), Some(Duration::from_secs(1)));
+        assert!(!missed.collect(&[message("b1", "b", 1)], start));
+        assert_eq!(missed.wait(start), Some(Duration::from_secs(5)));
     }
 
     #[::core::prelude::v1::test]
