@@ -8,6 +8,8 @@ Les changements notables de Pinson sont listés ici. Les versions suivent le
 
 ## [Non publié]
 
+## [0.4.2] - 2027-01-01
+
 ### Corrigé
 
 - Sous Windows, le menu de l'icône près de l'horloge ne s'ouvre plus en partie derrière la barre des
@@ -230,7 +232,8 @@ Première version publique.
   haut pendant que leur contenu défile.
 - Ouvrir la fenêtre détachée ne fait plus planter l'app.
 
-[Non publié]: https://github.com/Lramelot/Pinson/compare/v0.4.1...HEAD
+[Non publié]: https://github.com/Lramelot/Pinson/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/Lramelot/Pinson/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Lramelot/Pinson/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Lramelot/Pinson/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/Lramelot/Pinson/compare/v0.3.4...v0.3.5
